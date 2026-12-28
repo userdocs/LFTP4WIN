@@ -1,7 +1,7 @@
 ---
 name: Explore
 description: Read-only search agent for locating code across many files when only the conclusion is needed. Not for review or audit. Specify breadth - "medium" or "very thorough".
-model: haiku
+model: fable
 effort: medium
 tools: Read, Grep, Glob, Bash
 omitClaudeMd: true

@@ -25,7 +25,7 @@
 - Paths in batch files: always `set "NAME=value"` with the quotes, and never expand a path inside a parenthesised block without quotes around it. A folder may be called `LFTP4WIN (2)`.
 - While iterating, run `pwsh tests/Test-Install.ps1 -CorePath ../LFTP4WIN-CORE` (about five minutes; add `-Keep` to look at the result). Before each commit run `pwsh tools/dev/verify.ps1` here, wait for it to finish, then run it in the skeleton.
 - After each task: tick its boxes here, update `docs/superpowers/STATUS.md` (finished task, one-line gate result, next task), and commit both with the task.
-- Dispatch, from `CLAUDE.md`: tasks 2, 3, 4 and 5 are `lftp4win-implementer` at sonnet/high. Tasks 1, 6, 7 and 8 are sonnet/medium. Reviews of tasks 2, 3, 4 and 5, and the final review, are `lftp4win-reviewer` at opus/high.
+- Dispatch, from `CLAUDE.md`: every subagent runs on Fable at medium effort and on no other model. Tasks go to `lftp4win-implementer` and reviews to `lftp4win-reviewer`. Tasks 2, 3, 4 and 5 change what the two repositories expect of each other, so each of those gets its own review before the next task starts.
 
 ## Names fixed by this plan
 
@@ -560,4 +560,4 @@ git add -- README.md AGENTS.md docs/superpowers
 git commit -m "docs: what LFTP4WIN changes on a PC, and how to undo it"
 ```
 
-- [ ] **Step 7: Final review.** Dispatch `lftp4win-reviewer` at opus/high on the whole of both branches since `982f4ab` here and `662aa4a` in the skeleton, with the spec and this plan.
+- [ ] **Step 7: Final review.** Dispatch `lftp4win-reviewer` on the whole of both branches since `982f4ab` here and `662aa4a` in the skeleton, with the spec and this plan.

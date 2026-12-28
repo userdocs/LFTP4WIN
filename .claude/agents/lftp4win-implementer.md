@@ -1,7 +1,7 @@
 ---
 name: lftp4win-implementer
-description: Implements one planned LFTP4WIN installer task or fix round (code, tests, commit). Follow the routing table in CLAUDE.md for model/effort overrides.
-model: sonnet
+description: Implements one planned LFTP4WIN installer task or fix round (code, tests, commit). Runs on Fable at medium effort, as CLAUDE.md requires.
+model: fable
 effort: medium
 tools: Read, Edit, Write, Bash, PowerShell, Grep, Glob
 ---

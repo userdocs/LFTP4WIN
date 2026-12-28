@@ -1,8 +1,8 @@
 ---
 name: lftp4win-reviewer
-description: Reviews one LFTP4WIN installer task diff, fix round or whole milestone for spec compliance and correctness. Never edits. Follow the routing table in CLAUDE.md for model/effort overrides.
-model: sonnet
-effort: high
+description: Reviews one LFTP4WIN installer task diff, fix round or whole milestone for spec compliance and correctness. Never edits. Runs on Fable at medium effort, as CLAUDE.md requires.
+model: fable
+effort: medium
 tools: Read, Grep, Glob, Bash
 ---
 
