@@ -1,0 +1,6 @@
+{
+  "gates": {
+    "install": "./tests/Test-Install.ps1 -CorePath ../LFTP4WIN-CORE",
+    "lock": "./tests/Test-Lock.ps1"
+  }
+}

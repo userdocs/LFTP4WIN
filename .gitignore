@@ -1,0 +1,21 @@
+# Agent and IDE scratch
+.superpowers/
+.claude/settings.local.json
+.claude/scheduled_tasks.lock
+.claude/worktrees/
+.gemini/*.local.*
+.worktrees/
+.idea/
+*.iml
+
+# Secrets and signing keys
+*.jks
+*.keystore
+key.properties
+.env
+
+# Private source material: never commit
+/reference-materials/
+
+# Ready-to-use builds
+/dist/

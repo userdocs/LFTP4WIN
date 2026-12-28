@@ -1,0 +1,16 @@
+#!/bin/sh
+# Only the project owner may author or commit here.
+allowed='userdocs <16525024+userdocs@users.noreply.github.com>'
+for v in GIT_AUTHOR_IDENT GIT_COMMITTER_IDENT; do
+  id=$(git var "$v") || exit 1
+  case "$id" in
+    "$allowed "*) ;;
+    *) echo "pre-commit: refused, $v is '${id% * *}', expected '$allowed'." >&2; exit 1 ;;
+  esac
+done
+# A commit that touches a workflow may not use an out-of-date GitHub Action.
+check=tools/dev/check-actions.ps1
+if [ -f "$check" ] && git -c core.quotePath=false diff --cached --name-only --diff-filter=d | grep -qE '(^\.github/workflows/|(^|/)action\.)[^/]*ya?ml$'; then
+  pwsh -NoProfile -File "$check" -Staged >&2 || { echo "pre-commit: refused, see the GitHub Actions above." >&2; exit 1; }
+fi
+exit 0

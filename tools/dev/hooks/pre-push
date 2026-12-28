@@ -1,0 +1,32 @@
+#!/bin/sh
+# Refuses every push until the owner allows it, then refuses any new commit
+# that was not authored and committed by the owner, or an out-of-date GitHub Action.
+allowed='userdocs <16525024+userdocs@users.noreply.github.com>'
+if [ "$(git config --type=bool --get userdocs.allowPush)" != true ]; then
+  echo "pre-push: refused, this repository is local only." >&2
+  echo "The owner can allow pushes with: git config userdocs.allowPush true" >&2
+  exit 1
+fi
+while read -r local_ref local_sha remote_ref remote_sha; do
+  case "$local_sha" in ''|*[!0]*) ;; *) continue ;; esac
+  [ -z "$local_sha" ] && continue
+  # Every commit no remote has yet, whatever the remote ref points at.
+  log=$(git log --format='%an <%ae>|%cn <%ce>|%h' "$local_sha" --not --remotes) || exit 1
+  bad=$(printf '%s\n' "$log" | grep -v '^$' | grep -vF "$allowed|$allowed|")
+  if [ -n "$bad" ]; then
+    echo "pre-push: refused, these commits are not by $allowed:" >&2
+    echo "$bad" >&2
+    exit 1
+  fi
+  # Use the check from the commit being pushed, whatever is checked out. A branch
+  # without it, such as a copy of someone else's project, is not checked.
+  if git cat-file -e "$local_sha:tools/dev/check-actions.ps1" 2>/dev/null; then
+    check="$(git rev-parse --git-dir)/check-actions-$$.ps1"
+    git show "$local_sha:tools/dev/check-actions.ps1" >"$check" || exit 1
+    pwsh -NoProfile -File "$check" -Root . -Commit "$local_sha" </dev/null >&2
+    result=$?
+    rm -f "$check"
+    [ $result = 0 ] || { echo "pre-push: refused, see the GitHub Actions above." >&2; exit 1; }
+  fi
+done
+exit 0

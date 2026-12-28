@@ -1,1 +1,10 @@
-* -text
+* text=auto eol=lf
+
+# Batch files are stored exactly as they are on disk, and must stay CRLF.
+# The updater and users download LFTP4WIN-installer.cmd as a raw file, which
+# gets no conversion, and cmd misreads labels in a file with LF endings.
+*.bat -text
+*.cmd -text
+*.pdf binary
+*.png binary
+*.jpg binary

@@ -1,0 +1,69 @@
+# LFTP4WIN installer: agent instructions
+
+## 1. Project goal
+
+One Windows batch file, `LFTP4WIN-installer.cmd`, that installs a portable Cygwin with lftp into its own folder and unpacks the `userdocs/LFTP4WIN-CORE` skeleton over it, for Windows users who want lftp driven from WinSCP without installing anything system-wide. It is developed as a pair with LFTP4WIN-CORE: the installer writes the launchers and updater, and the skeleton supplies the applications, scripts and settings they use.
+
+- **Design specs:** `docs/superpowers/specs/`
+- **Plans:** `docs/superpowers/plans/`
+- **Handoff ledger:** `docs/superpowers/STATUS.md`
+- **Workflow skill:** `.agents/skills/lftp4win-dev-workflow/SKILL.md` (Claude reaches it through `.claude/skills/lftp4win-dev-workflow/SKILL.md`)
+
+## 2. Non-negotiable rules
+
+1. **Git authorship (`userdocs` only).**
+   - Every commit is authored and committed as `userdocs <16525024+userdocs@users.noreply.github.com>`. No other account commits or pushes here.
+   - The hooks in `tools/dev/hooks/` enforce this. A fresh clone needs `pwsh tools/dev/install-hooks.ps1` once. Never use `--no-verify`, and never change the identity to get past a hook.
+   - Before a `gh` command, use the owner's token for that command only: `$env:GH_TOKEN = gh auth token -u userdocs`. Do not switch the active `gh` account.
+2. **No pushes until the owner says so.** `origin` is `userdocs/LFTP4WIN`, a public repository whose `master` is live: installed updaters download `LFTP4WIN-installer.cmd` from it. Never push to `master`, change the remotes or open a pull request unless the owner asks. `pre-push` refuses every push until the owner runs `git config userdocs.allowPush true`.
+3. **LF line endings, except batch files.** `.gitattributes` stores `*.cmd` and `*.bat` exactly as they are on disk, and they must stay CRLF: the installer is downloaded as a raw file, and `cmd` misreads labels in a file with LF endings.
+4. **No secrets or private source material in Git.** Keep signing keys, tokens and `reference-materials/` out of commits.
+5. **Test first.** Write the failing test, then the code. Never claim a result without having run the gate.
+6. **Versions and documentation come from the live source, never from memory or a cache.** This matters most for GitHub.
+   - Before writing or changing a version number, look up the newest release now, in the package's own registry or with `gh api repos/<owner>/<repo>/releases/latest`. For a GitHub Action, run `pwsh tools/dev/check-actions.ps1` after writing it: a refusal names the newest version.
+   - Before writing or changing anything under `.github/`, read the current page on `docs.github.com` for the settings you use, and use only runner labels that [runner-images](https://github.com/actions/runner-images) lists as current.
+   - Documentation servers such as Context7 answer from their own index. Use them to find things, then confirm versions, options and deprecations at the source.
+   - Every GitHub Action must be at its newest release. `tools/dev/check-actions.ps1` asks GitHub on every commit that touches a workflow, on every push and in the gates, and fails on an old one. A `SKIP` line means it could not tell, so look that action up yourself. It cannot see runner labels or settings, so read the build's warnings too and fix them.
+
+### Installer rules
+
+- Work on `modernise`, not `master`.
+- **This repository is half of a pair.** The other half is `userdocs/LFTP4WIN-CORE`, the skeleton, checked out beside this one as `../LFTP4WIN-CORE` and on a branch with the same name. Read its `AGENTS.md` before changing it. Work that spans both is designed, planned and tracked here, in `docs/superpowers/`.
+- **Installs already in use fetch `master` of both repositories.** Their updater was written when they were installed and is never replaced, so a change must keep working with an older `LFTP4WIN-updater.cmd` and with the other repository's `master`. A plan for a change that spans both says which repository lands first.
+- `LFTP4WIN-installer.cmd` writes `LFTP4WIN-updater.cmd`, `LFTP4WIN-terminal.cmd` and `system/portable-init.sh` by echoing them a line at a time. To change one of those, change the `echo` lines with `cmd` escaping (`^` before `( ) | & < >`, `%%` for `%`), then read the generated file.
+- Users start the installer by double-clicking it in the folder to install into, without administrator rights. Keep that working.
+
+## 3. Commands
+
+```powershell
+pwsh tests/Test-Install.ps1 -CorePath ../LFTP4WIN-CORE         # a real install into a temp folder
+pwsh tests/Test-Install.ps1 -CorePath ../LFTP4WIN-CORE -Keep   # the same, keeping the install to look at
+```
+
+**One install at a time.** Never start a second install test, or the `install` gate of the other repository, while one is running: run the two repositories' gates one after the other. The test holds a lock for this, so a second one waits for the first and then runs (`-LockTimeoutMinutes`, 60 by default; exit code 3 when it gives up). `tests/Test-Lock.ps1` checks the lock.
+
+The test needs the skeleton checked out beside this repository, and a connection to download Cygwin. A Cygwin setup window opens while it runs, for about five minutes. `-CorePath` takes the skeleton's tracked files as they are on disk, so a new file there must be added with `git add` to be included.
+
+`.github/workflows/test-install.yml` runs the same test on a Windows runner, here and in the skeleton, each with the other's branch of the same name when there is one, else `master`.
+
+### Verification gates
+
+```powershell
+pwsh tools/dev/verify.ps1             # every gate
+pwsh tools/dev/verify.ps1 actions     # any subset, while iterating
+```
+
+Gates are listed in `tools/dev/gates.json`: `install` runs the test above, `lock` checks that two installs cannot run at once, and `actions`, which checks GitHub Actions, is always added. The script runs them in parallel, prints one `PASS`/`FAIL` line each with the end of any failing log, and writes full logs to `.superpowers/verify/<gate>.log`.
+
+**Output discipline:** never stream raw build output into an agent's context. Search the log instead.
+
+## 4. Handoff between agents (Gemini and Claude)
+
+Gemini reads this file through `.gemini/settings.json`. Claude Code reads it through `CLAUDE.md`, which also loads `STATUS.md`. Both get the same MCP servers (`.mcp.json` and `.gemini/settings.json`; change them together).
+
+- **At session start:** read `docs/superpowers/STATUS.md` for the active plan, last verified commit and next task.
+- **On every task commit:**
+  1. Run the gates. Check `git status` for unintended changes.
+  2. Tick the finished checkboxes in the active plan.
+  3. Update `STATUS.md`: finished task, one-line gate result, next task. Keep it short, because it loads into every session.
+  4. Commit as `userdocs`.
