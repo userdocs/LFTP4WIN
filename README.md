@@ -98,6 +98,8 @@ To run it yourself against a local `LFTP4WIN-CORE` checkout, including changes y
 .\tests\Test-Install.ps1 -CorePath ..\LFTP4WIN-CORE
 ```
 
+Only one install test runs on a machine at a time. A second one waits for the first to finish.
+
 The installer reads two optional environment variables for this:
 
 `LFTP4WIN_CORE_URL` - The `LFTP4WIN-CORE` zip archive to install instead of `master`.
