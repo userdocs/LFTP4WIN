@@ -1,6 +1,6 @@
 # Install isolation design
 
-- **Status:** draft, waiting for the owner's approval
+- **Status:** approved by the owner on 2026-12-28, including the user-name change in 6.1
 - **Date:** 2026-12-28
 - **Repositories:** `LFTP4WIN` (the installer) and `LFTP4WIN-CORE` (the skeleton), both on `modernise`
 

@@ -4,13 +4,13 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`.
 
 - **Active branch:** `modernise` in both repositories, local only. Neither is pushed: `pre-push` refuses until the owner runs `git config userdocs.allowPush true` in each.
 - **Focus, agreed with the owner on 2026-12-28:** keep the Cygwin install to its own folder, in Cygwin's own way where there is one.
-- **Design:** `docs/superpowers/specs/2026-12-28-install-isolation-design.md`. Drafted and read once by a reviewer. **Not yet approved by the owner.**
-- **Active plan:** none yet
+- **Design:** `docs/superpowers/specs/2026-12-28-install-isolation-design.md`, approved by the owner on 2026-12-28, including the user-name change in its section 6.1.
+- **Active plan:** `docs/superpowers/plans/2026-12-28-install-isolation.md`, eight tasks, none started. The owner has not yet read it or chosen how it is run.
 
 ## Current state
 
-- **Last completed task:** the isolation design, written from measurements on two kept installs.
-- **Next task up:** the owner approves the design, including the user-name change in its section 6.1. Then write the plan to `docs/superpowers/plans/`. Build nothing before that.
+- **Last completed task:** the isolation plan, written from the approved design.
+- **Next task up:** the owner reads the plan and chooses how to run it. Then task 1. Build nothing before that.
 - **Open, not blocking:**
   - The workflows have never run on GitHub, because nothing is pushed.
   - The skeleton's `export-ignore` lines are proven with `git archive` only. Once pushed, download the branch zip from GitHub and confirm it leaves the same files out.
