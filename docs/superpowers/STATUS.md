@@ -3,21 +3,23 @@
 This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`.
 
 - **Active branch:** `modernise` in both repositories, local only. Neither is pushed: `pre-push` refuses until the owner runs `git config userdocs.allowPush true` in each.
-- **Design:** none agreed. An outline was put to the owner on 2026-12-28 (below) and has not been approved.
+- **Focus, agreed with the owner on 2026-12-28:** keep the Cygwin install to its own folder, in Cygwin's own way where there is one.
+- **Design:** `docs/superpowers/specs/2026-12-28-install-isolation-design.md`. Drafted and read once by a reviewer. **Not yet approved by the owner.**
 - **Active plan:** none yet
 
 ## Current state
 
-- **Last completed task:** the install test (`tests/Test-Install.ps1`, and `.github/workflows/test-install.yml` in both repositories), the AI tooling from `ai-tooling-framework` applied to both, and a lock so that only one install test runs at a time (`tests/Test-Lock.ps1`).
-- **Next task up:** agree the modernisation design with the owner and write it to `docs/superpowers/specs/`.
+- **Last completed task:** the isolation design, written from measurements on two kept installs.
+- **Next task up:** the owner approves the design, including the user-name change in its section 6.1. Then write the plan to `docs/superpowers/plans/`. Build nothing before that.
 - **Open, not blocking:**
   - The workflows have never run on GitHub, because nothing is pushed.
   - The skeleton's `export-ignore` lines are proven with `git archive` only. Once pushed, download the branch zip from GitHub and confirm it leaves the same files out.
   - The skeleton's workflow needs `tests/Test-Install.ps1` on the installer branch it pairs with, so the installer reaches `master` first.
-  - The update path (`LFTP4WIN-updater.cmd`, and `CORE_UPDATE` in `portable-init.sh`) has no test.
-- **Latest verification:** 2026-12-28, on the files of the tooling commit, each repository run on its own. Here: `install` (49 of 49 checks), `lock` and `actions` pass. Skeleton: `install` (49 of 49) and `actions` pass.
+  - The update path (`LFTP4WIN-updater.cmd`, and `CORE_UPDATE` in `portable-init.sh`) has no test. The design adds a compatibility check that covers part of it.
+  - Test installs on the development PC each leave a value under `HKCU\Software\Cygwin\Installations`, and the last one sets `setup\rootdir`. The owner has been asked whether to remove them. The design's test cleans up after itself.
+- **Latest verification:** 2026-12-28, on the files of the tooling commit, each repository run on its own. Here: `install` (49 of 49 checks), `lock` and `actions` pass. Skeleton: `install` (49 of 49) and `actions` pass. The design commits change documents only; `actions` was run again for them.
 
-## Outline put to the owner (not approved)
+## After isolation (outline, not approved)
 
 1. Let the updater take the skeleton from a chosen source too. The installer already can (`LFTP4WIN_CORE_URL`).
 2. Move the terminal launcher, updater and `portable-init.sh` into the skeleton as real files, so an update refreshes them.
@@ -34,6 +36,7 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`.
 - `:download_with_vbs` uses `%INSTALL_ROOT%`, which is never set.
 - The 32-bit branch may be dead: check at cygwin.com whether 32-bit Cygwin is still published before removing it.
 - `README.md` names a different mirror from the installer, and says the terminal is ConEmu when the default is mintty.
+- Do not run `system/scripts/lftpsync.sh` to probe an install: with empty settings it starts an `lftp` that waits for ever.
 
 ## Completed milestones
 
