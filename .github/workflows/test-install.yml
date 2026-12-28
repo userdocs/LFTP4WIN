@@ -1,0 +1,62 @@
+name: Test install
+
+# Runs the installer on a Windows runner with the skeleton from
+# https://github.com/userdocs/LFTP4WIN-CORE, then checks the result.
+# The skeleton branch with the same name as this branch is used when it
+# exists, so a change that spans both repositories is tested as a pair.
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      core_ref:
+        description: LFTP4WIN-CORE branch, tag or commit to test with. Empty uses the branch with the same name, else master.
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  install:
+    name: Install on Windows
+    # A pull request from a branch in this repository is already tested by its push.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out LFTP4WIN
+        uses: actions/checkout@v7
+        with:
+          path: installer
+
+      - name: Pick the matching LFTP4WIN-CORE branch
+        id: core
+        shell: pwsh
+        env:
+          REQUESTED_REF: ${{ inputs.core_ref }}
+        run: |
+          $ref = $env:REQUESTED_REF
+          if (-not $ref) {
+            $branch = if ($env:GITHUB_HEAD_REF) { $env:GITHUB_HEAD_REF } else { $env:GITHUB_REF_NAME }
+            $found = git ls-remote --heads https://github.com/userdocs/LFTP4WIN-CORE.git "refs/heads/$branch"
+            $ref = if ($found) { $branch } else { 'master' }
+          }
+          Write-Host "Testing with LFTP4WIN-CORE at: $ref"
+          "ref=$ref" >> $env:GITHUB_OUTPUT
+
+      - name: Check out LFTP4WIN-CORE
+        uses: actions/checkout@v7
+        with:
+          repository: userdocs/LFTP4WIN-CORE
+          ref: ${{ steps.core.outputs.ref }}
+          path: core
+
+      - name: Install and check
+        shell: pwsh
+        run: ./installer/tests/Test-Install.ps1 -CorePath core

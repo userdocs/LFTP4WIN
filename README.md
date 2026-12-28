@@ -87,3 +87,19 @@ It will present you two yes or no options.
 `n` - This will run the updater with no interaction. It will update installed and base components of the Cygwin installation.
 
 `LFTP4WIN-CORE` is always updated by pulling the repo from GitHub and unpacking over your existing installation.
+
+## Testing
+
+`tests/Test-Install.ps1` does a real install into an empty temp folder and checks the result. GitHub Actions runs it on a Windows runner for every push, in this repo and in `LFTP4WIN-CORE`. Each repo is tested with the branch of the same name in the other repo when there is one, otherwise with `master`.
+
+To run it yourself against a local `LFTP4WIN-CORE` checkout, including changes you have not committed:
+
+```powershell
+.\tests\Test-Install.ps1 -CorePath ..\LFTP4WIN-CORE
+```
+
+The installer reads two optional environment variables for this:
+
+`LFTP4WIN_CORE_URL` - The `LFTP4WIN-CORE` zip archive to install instead of `master`.
+
+`LFTP4WIN_UNATTENDED` - Set to anything to skip the pause at the end.
