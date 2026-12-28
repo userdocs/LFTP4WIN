@@ -51,6 +51,9 @@ set CYGWIN_PACKAGES=wget,ca-certificates,gnupg,bsdtar,bash-completion,curl,lftp,
 :: Install the LFTP4WIN Skeleton files to use lftp via WinSCP and Conemu. Installs Conemu, kitty, WinSCP, notepad++ and makes a few minor modifications to the default cygin installation.
 set INSTALL_LFTP4WIN_CORE=yes
 
+:: The LFTP4WIN-CORE zip archive to install. Set LFTP4WIN_CORE_URL in the environment before running to install another branch, a commit or a local file:/// archive.
+if not defined LFTP4WIN_CORE_URL set LFTP4WIN_CORE_URL=https://github.com/userdocs/LFTP4WIN-CORE/archive/master.zip
+
 :: change the URL to the closest mirror https://cygwin.com/mirrors.html
 set CYGWIN_MIRROR=https://www.mirrorservice.org/sites/sourceware.org/pub/cygwin/
 
@@ -129,7 +132,7 @@ echo.
 call :download "https://cygwin.org/%CYGWIN_SETUP_EXE%" "%INSTALL_TEMP%\%CYGWIN_SETUP_EXE%"
 
 if "%INSTALL_LFTP4WIN_CORE%" == "yes" (
-  call :download "https://github.com/userdocs/LFTP4WIN-CORE/archive/master.zip" "%INSTALL_TEMP%\lftp4win_core.zip"
+  call :download "%LFTP4WIN_CORE_URL%" "%INSTALL_TEMP%\lftp4win_core.zip"
 )
 
 echo Running Cygwin setup
@@ -531,8 +534,9 @@ if "%INSTALL_LFTP4WIN_CORE%" == "yes" (
   RMDIR /S /Q "%LFTP4WIN_BASE%\docs"
 )
 
-timeout /T 60
-goto :eof
+:: Set LFTP4WIN_UNATTENDED in the environment to skip the closing pause, for automated runs with no console.
+if not defined LFTP4WIN_UNATTENDED timeout /T 60
+exit /B 0
 
 :fail
   set exit_code=%ERRORLEVEL%
@@ -544,7 +548,7 @@ goto :eof
   echo # Installing [LFTP4WIN Portable] FAILED!
   echo ###########################################################
   echo.
-  timeout /T 60
+  if not defined LFTP4WIN_UNATTENDED timeout /T 60
   exit /B %exit_code%
 
 :download
