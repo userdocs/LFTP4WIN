@@ -1,5 +1,7 @@
 # Install isolation design
 
+> **Archived on 2026-12-29 with the workflow that produced it. Its decisions still stand:** it is the requirement for milestone 1 of `docs/dev/BACKLOG.md`. See `../README.md`.
+
 - **Status:** approved by the owner on 2026-12-28, including the user-name change in 6.1
 - **Date:** 2026-12-28
 - **Repositories:** `LFTP4WIN` (the installer) and `LFTP4WIN-CORE` (the skeleton), both on `modernise`

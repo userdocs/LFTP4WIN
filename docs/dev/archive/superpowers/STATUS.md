@@ -1,5 +1,7 @@
 # Handoff status
 
+> **Archived on 2026-12-29.** The ledger is now `docs/dev/STATUS.md`. Paths below are as they were.
+
 This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`.
 
 - **Active branch:** `modernise` in both repositories, local only. Neither is pushed: `pre-push` refuses until the owner runs `git config userdocs.allowPush true` in each.

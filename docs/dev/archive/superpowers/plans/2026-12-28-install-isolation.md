@@ -1,5 +1,7 @@
 # Install Isolation Implementation Plan
 
+> **Archived on 2026-12-29 and not followed. Do not execute this plan.** The work is now `docs/dev/BACKLOG.md`, run with the feature-dev plugin. See `../README.md`.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Keep an LFTP4WIN install to its own folder, prove it with the install test, and keep installs already in use working.

@@ -4,7 +4,7 @@ param([Parameter(ValueFromRemainingArguments)][string[]]$Gate)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot/../..").Path
 $config = Get-Content "$PSScriptRoot/gates.json" -Raw | ConvertFrom-Json -AsHashtable
-$logs = Join-Path $root '.superpowers/verify'
+$logs = Join-Path $root '.verify'
 New-Item -ItemType Directory -Force $logs | Out-Null
 
 if (-not $config.gates.Count) { Write-Host 'FAIL  no gates are defined in tools/dev/gates.json'; exit 1 }

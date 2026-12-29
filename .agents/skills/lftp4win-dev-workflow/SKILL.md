@@ -5,12 +5,12 @@ description: Verification gates, userdocs-only Git authorship and the STATUS.md 
 
 # LFTP4WIN installer development and handoff workflow
 
-Follow this on every task so Gemini and Claude sessions stay in step.
+Follow this on every backlog item so Gemini and Claude sessions stay in step.
 
 ## 1. Session start
 
-1. Read `docs/superpowers/STATUS.md`: active branch, active plan, last finished task, next task.
-2. Read the current task in the active plan, and the rules in `AGENTS.md`.
+1. Read `docs/dev/STATUS.md`: active branch, item in hand, its phase, what comes next.
+2. Read the item in hand in `docs/dev/BACKLOG.md`, and the rules in `AGENTS.md`. Start nothing until the owner says so. Work goes through the `feature-dev` phases in `AGENTS.md` section 4.
 
 ## 2. Verify
 
@@ -19,7 +19,7 @@ pwsh tools/dev/verify.ps1 <gate>      # while iterating
 pwsh tools/dev/verify.ps1             # every gate, before finishing a task
 ```
 
-On `FAIL`, search the named log in `.superpowers/verify/`.
+On `FAIL`, search the named log in `.verify/`.
 
 ## 3. Working tree
 
@@ -28,8 +28,8 @@ On `FAIL`, search the named log in `.superpowers/verify/`.
 
 ## 4. Handoff
 
-1. Tick the finished checkboxes in the active plan.
-2. Update `docs/superpowers/STATUS.md`: finished task, one-line gate result, exact next task.
+1. When an item is finished, tick it in the backlog.
+2. Update `docs/dev/STATUS.md`: the item, its phase, one-line gate result, exactly what comes next.
 
 ## 5. Commit as userdocs
 

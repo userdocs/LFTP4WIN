@@ -4,9 +4,10 @@
 
 One Windows batch file, `LFTP4WIN-installer.cmd`, that installs a portable Cygwin with lftp into its own folder and unpacks the `userdocs/LFTP4WIN-CORE` skeleton over it, for Windows users who want lftp driven from WinSCP without installing anything system-wide. It is developed as a pair with LFTP4WIN-CORE: the installer writes the launchers and updater, and the skeleton supplies the applications, scripts and settings they use.
 
-- **Design specs:** `docs/superpowers/specs/`
-- **Plans:** `docs/superpowers/plans/`
-- **Handoff ledger:** `docs/superpowers/STATUS.md`
+- **Workflow:** the `feature-dev` plugin, one backlog item at a time (section 4). **Nothing starts until the owner says so.**
+- **Backlog:** `docs/dev/BACKLOG.md`
+- **Handoff ledger:** `docs/dev/STATUS.md`
+- **Archive:** `docs/dev/archive/superpowers/` holds the earlier workflow's design and plan. The design is still the requirement for milestone 1 of the backlog. The plan is not followed.
 - **Workflow skill:** `.agents/skills/lftp4win-dev-workflow/SKILL.md` (Claude reaches it through `.claude/skills/lftp4win-dev-workflow/SKILL.md`)
 
 ## 2. Non-negotiable rules
@@ -28,7 +29,7 @@ One Windows batch file, `LFTP4WIN-installer.cmd`, that installs a portable Cygwi
 ### Installer rules
 
 - Work on `modernise`, not `master`.
-- **This repository is half of a pair.** The other half is `userdocs/LFTP4WIN-CORE`, the skeleton, checked out beside this one as `../LFTP4WIN-CORE` and on a branch with the same name. Read its `AGENTS.md` before changing it. Work that spans both is designed, planned and tracked here, in `docs/superpowers/`.
+- **This repository is half of a pair.** The other half is `userdocs/LFTP4WIN-CORE`, the skeleton, checked out beside this one as `../LFTP4WIN-CORE` and on a branch with the same name. Read its `AGENTS.md` before changing it. Work that spans both is designed, planned and tracked here, in `docs/dev/`.
 - **Installs already in use fetch `master` of both repositories.** Their updater was written when they were installed and is never replaced, so a change must keep working with an older `LFTP4WIN-updater.cmd` and with the other repository's `master`. A plan for a change that spans both says which repository lands first.
 - `LFTP4WIN-installer.cmd` writes `LFTP4WIN-updater.cmd`, `LFTP4WIN-terminal.cmd` and `system/portable-init.sh` by echoing them a line at a time. To change one of those, change the `echo` lines with `cmd` escaping (`^` before `( ) | & < >`, `%%` for `%`), then read the generated file.
 - Users start the installer by double-clicking it in the folder to install into, without administrator rights. Keep that working.
@@ -53,7 +54,7 @@ pwsh tools/dev/verify.ps1             # every gate
 pwsh tools/dev/verify.ps1 actions     # any subset, while iterating
 ```
 
-Gates are listed in `tools/dev/gates.json`: `install` runs the test above, `lock` checks that two installs cannot run at once, and `actions`, which checks GitHub Actions, is always added. The script runs them in parallel, prints one `PASS`/`FAIL` line each with the end of any failing log, and writes full logs to `.superpowers/verify/<gate>.log`.
+Gates are listed in `tools/dev/gates.json`: `install` runs the test above, `lock` checks that two installs cannot run at once, and `actions`, which checks GitHub Actions, is always added. The script runs them in parallel, prints one `PASS`/`FAIL` line each with the end of any failing log, and writes full logs to `.verify/<gate>.log`.
 
 **Output discipline:** never stream raw build output into an agent's context. Search the log instead.
 
@@ -61,9 +62,18 @@ Gates are listed in `tools/dev/gates.json`: `install` runs the test above, `lock
 
 Gemini reads this file through `.gemini/settings.json`. Claude Code reads it through `CLAUDE.md`, which also loads `STATUS.md`. Both get the same MCP servers (`.mcp.json` and `.gemini/settings.json`; change them together).
 
-- **At session start:** read `docs/superpowers/STATUS.md` for the active plan, last verified commit and next task.
-- **On every task commit:**
+- **At session start:** read `docs/dev/STATUS.md` for the item in hand, its phase, the decisions made for it and the last verification.
+- **On every commit of an item:**
   1. Run the gates. Check `git status` for unintended changes.
-  2. Tick the finished checkboxes in the active plan.
-  3. Update `STATUS.md`: finished task, one-line gate result, next task. Keep it short, because it loads into every session.
+  2. Update `STATUS.md`: the item, its phase, one-line gate result, what comes next. Keep it short, because it loads into every session.
+  3. When the item is finished, tick it in the backlog.
   4. Commit as `userdocs`.
+
+### How work is done: feature-dev
+
+Every item of `docs/dev/BACKLOG.md` goes through the seven phases of the `feature-dev` plugin, in order: discovery, exploration of the code, questions to the owner, architecture, implementation, review, summary. Claude Code runs it with `/feature-dev:feature-dev`. An agent without the plugin follows the same phases by hand.
+
+- **The owner's word is needed four times:** to start an item, to choose the approach at the end of phase 4, to begin implementation in phase 5, and to decide what happens to the findings of phase 6. Stop and ask at each. An earlier yes does not carry over to the next.
+- **The plugin's agents only read.** The session that runs the item writes the code, runs the gates and commits, under the rules in section 2.
+- **Do not ask again what is already decided.** A backlog item names the sections of the approved design that settle it.
+- **Do not use the superpowers skills here** (brainstorming, writing plans, subagent-driven development), whether or not that plugin is installed.
