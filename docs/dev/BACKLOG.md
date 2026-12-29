@@ -128,6 +128,7 @@ Found while reading the code on 2026-12-28. None is an item yet. Fold one into t
 - The 32-bit branch may be dead: check at cygwin.com whether 32-bit Cygwin is still published before removing it.
 - `README.md` names a different mirror from the installer, and says the terminal is ConEmu when the default is mintty. Item 3 covers the ConEmu part.
 - The update path (`LFTP4WIN-updater.cmd`, and `CORE_UPDATE` in `portable-init.sh`) has no test. Item 2 covers part of it.
+- Found on 2026-12-29 by reading, not run: `system/.core-cleanup` removes `../docs`, `../README.md`, `../LICENSE.txt` and `../.gitattributes` relative to the working directory. Cygwin's `/etc/profile` changes to `$HOME` first, unless `CHERE_INVOKING` is set outside. With it set, those paths are beside wherever the launcher was started. `CHERE_INVOKING` is not in the design's list of outside variables. Item 5 covers it.
 
 ## The owner's steps
 

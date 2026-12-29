@@ -11,14 +11,24 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`.
 
 ## Current state
 
-- **Item in hand:** none.
-- **Phase:** none.
-- **Last completed:** the move to feature-dev. The superpowers documents and agents are archived, the instructions are rewritten and the backlog is written. Nothing was built.
-- **Next:** the owner says which item to start. The first is item 1.
+- **Item in hand:** item 1, a test that fails when an install changes anything outside its folder. The owner started it on 2026-12-29.
+- **Phase:** 4, architecture. Phases 1 to 3 are done. Nothing is built.
+- **Last completed:** the move to feature-dev, and item 3 added to the backlog.
+- **Next:** the owner chooses the approach. Implementation, phase 5, then waits for the owner's word of its own.
 
 ## Decisions for the item in hand
 
-None yet. While an item runs, keep here, in a few lines: the owner's answers from phase 3, the approach the owner chose in phase 4, and what the owner decided about the findings in phase 6. A session that is cleared in the middle of an item picks up from this.
+Keep here, in a few lines: the owner's answers from phase 3, the approach the owner chose in phase 4, and what the owner decided about the findings in phase 6. A session that is cleared in the middle of an item picks up from this.
+
+- **Phase 3:** nothing was open. Design 2, 7.1 and 7.7 settle what is watched, what is allowed and where `--no-write-registry` goes, so the owner was asked nothing.
+- **Phase 4:** three proposals were put to the owner on 2026-12-29, beside plan task 1: everything inline in `Test-Install.ps1`; a shared helper with a self-test gate that needs no install; a helper with one check per watched kind and fuller reporting. Recommended: the shared helper with its self-test. Not chosen yet.
+
+Found in phase 2, for whoever builds it:
+
+- Setup writes two values without the option: `setup\rootdir` and `setup\x86_64\rootdir`. Read from setup's source through a summarising tool, and seen in the registry here.
+- `tests/Test-Lock.ps1` gives a waiting run 60 seconds to end, both snapshots included. Measured here: `Get-ScheduledTask` 2.3 s against 0.09 s through `Schedule.Service`, and 8.2 s to list 481 shortcuts with `Get-ChildItem -Recurse`.
+- The GitHub runner is elevated, so the `Installations` value goes to `HKLM` there and to `HKCU` here.
+- `--no-write-registry` is still to be confirmed against the live `setup-x86_64.exe`.
 
 ## Open, not blocking
 
