@@ -12,16 +12,19 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`.
 ## Current state
 
 - **Item in hand:** item 1, a test that fails when an install changes anything outside its folder. The owner started it on 2026-12-29.
-- **Phase:** 4, architecture. Phases 1 to 3 are done. Nothing is built.
+- **Phase:** 4 is done: the owner chose the approach on 2026-12-30. Phase 5 has not started. Nothing is built.
 - **Last completed:** the move to feature-dev, and item 3 added to the backlog.
-- **Next:** the owner chooses the approach. Implementation, phase 5, then waits for the owner's word of its own.
+- **Next:** the owner says when implementation, phase 5, begins.
 
 ## Decisions for the item in hand
 
 Keep here, in a few lines: the owner's answers from phase 3, the approach the owner chose in phase 4, and what the owner decided about the findings in phase 6. A session that is cleared in the middle of an item picks up from this.
 
 - **Phase 3:** nothing was open. Design 2, 7.1 and 7.7 settle what is watched, what is allowed and where `--no-write-registry` goes, so the owner was asked nothing.
-- **Phase 4:** three proposals were put to the owner on 2026-12-29, beside plan task 1: everything inline in `Test-Install.ps1`; a shared helper with a self-test gate that needs no install; a helper with one check per watched kind and fuller reporting. Recommended: the shared helper with its self-test. Not chosen yet.
+- **Phase 4:** three proposals were put to the owner on 2026-12-29, beside plan task 1: everything inline in `Test-Install.ps1`; a shared helper with a self-test gate that needs no install; a helper with one check per watched kind and fuller reporting. Recommended: the shared helper with its self-test.
+- **Chosen by the owner on 2026-12-30: the shared helper.** `tests/Outside.ps1` is dot-sourced and holds the readers, a pure compare and the registry clean-up. `tests/Test-Outside.ps1` is its self-test, with no install, as a new gate named `outside`. Everything is read through .NET and COM. One failing check is recorded for each difference, and the outside section is the last one before the summary. Environment values are shown as a hash only. The clean-up removes only what was absent before the run.
+- **Put to the owner with it, as separable, and not refused:** a profile folder is compared by the names of its direct children, with time and size for direct files only; `Invoke-InstalledBash` clears `CHERE_INVOKING`; a `rootdir` value that a run changed is put back as it was.
+- **Order agreed in the proposal:** self-test first, then the helper, then the gate; confirm `--no-write-registry` against the live setup; wire `Test-Install.ps1` and see it fail on `setup\rootdir`, `setup\x86_64\rootdir` and the updater check, and on nothing else; then add the option to both setup calls and see 51 of 51.
 
 Found in phase 2, for whoever builds it:
 
