@@ -33,6 +33,7 @@ One Windows batch file, `LFTP4WIN-installer.cmd`, that installs a portable Cygwi
 - **Installs already in use fetch `master` of both repositories.** Their updater was written when they were installed and is never replaced, so a change must keep working with an older `LFTP4WIN-updater.cmd` and with the other repository's `master`. A plan for a change that spans both says which repository lands first.
 - `LFTP4WIN-installer.cmd` writes `LFTP4WIN-updater.cmd`, `LFTP4WIN-terminal.cmd` and `system/portable-init.sh` by echoing them a line at a time. To change one of those, change the `echo` lines with `cmd` escaping (`^` before `( ) | & < >`, `%%` for `%`), then read the generated file.
 - Users start the installer by double-clicking it in the folder to install into, without administrator rights. Keep that working.
+- **The WinSCP layer is not changed.** The owner set this on 2026-12-30. The work in hand is this installer, how it unpacks the skeleton, and the Cygwin environment an install ends with. On top of that environment the skeleton has WinSCP custom commands and the scripts they run, which drive lftp and the ssh tools for the user. They must keep working as they do today. The skeleton's `AGENTS.md` lists the files and gives the rule in full: do not edit them unless the owner agrees to that change by name, and do not change anything they read from the environment without first finding out what they read.
 
 ## 3. Commands
 

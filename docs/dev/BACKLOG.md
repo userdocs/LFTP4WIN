@@ -6,6 +6,16 @@ The work left to do in `LFTP4WIN` (here) and `../LFTP4WIN-CORE`, as items for th
 
 How a run goes in these repositories is in `CLAUDE.md`. The state of the item in hand is in `STATUS.md`.
 
+## Scope of this stage
+
+The owner set this on 2026-12-30. The work is the installer, how it unpacks the skeleton, and the Cygwin environment an install ends with.
+
+**The WinSCP layer is not changed.** The skeleton's WinSCP custom commands and the scripts they run drive lftp and the ssh tools for the user, and they must keep working as they do today. The files, and the rule in full, are in the skeleton's `AGENTS.md`. For every item:
+
+- No file of the layer is edited unless the owner agrees to that change by name. Phase 3 asks. Where an item below was written before this rule and names such a change, it says so, and the earlier approval of the design does not count as that yes.
+- Before an item changes the environment, phase 2 finds what the layer reads from it: variables, paths, mount points, the user name and the home folder. What cannot be understood is left alone.
+- **Done when**, added to every item: `git diff master -- system/applications/winscp system/scripts home/extensions` in the skeleton shows only the changes the owner agreed to.
+
 ## How to read an item
 
 - **Goal:** what is true when the item is done.
@@ -45,6 +55,7 @@ How a run goes in these repositories is in `CLAUDE.md`. The state of the item in
     - What happens to a user who chose ConEmu: in a WinSCP extension's options, which are saved in their own `WinSCP.ini`, or with `set TERMINAL=conemu` in their `LFTP4WIN-terminal.cmd`. Updates replace neither file.
     - Whether the archive in `docs/dev/archive/superpowers/` is edited. It is a record of what was written at the time.
     - Git history is not rewritten: ConEmu's files stay in the history of `master`, which is published. Say so if that is not what was meant.
+    - **The WinSCP layer.** Eleven WinSCP extensions, `system/scripts/functions.sh`, `system/scripts/lftpsync.cmd` and `system/scripts/lftpsync.sh` name ConEmu, and all are in the layer the owner said on 2026-12-30 not to change. Phase 3 asks whether they are changed for this item. If `lftpsync.cmd` is not changed, ConEmu itself has to stay, because the scheduled task runs in it; the item then removes only what nothing in the layer uses.
   - **Repositories:** both. It changes what the skeleton ships, so it comes after item 2.
   - **Done when:** the install test fails on the skeleton as it is today, because it finds ConEmu; then `install` and `compat` pass, with checks that `system\applications\conemu` is not in a new install, that no shipped file names ConEmu, and that an older install still starts its terminal after it updates. `git grep -i conemu` in both branches finds only the agreed exceptions.
   - **Earlier proposal:** none.
@@ -66,6 +77,7 @@ How a run goes in these repositories is in `CLAUDE.md`. The state of the item in
   - **Done when:** `install` and `compat` pass, with checks that there is no `passwd` or `group` file, that the user inside is the Windows account, and that an older install keeps its home.
   - **Earlier proposal:** plan task 3.
   - **Known traps:** measured on 2026-12-28: with `db_home: env` and `HOME` not set, home becomes the Windows profile. Every launcher must set `HOME`. `db_home: /home` gives the wrong folder on an older install's mount table.
+  - **The WinSCP layer:** the user name changes, so phase 2 finds every place the layer reads it or the home folder. A search on 2026-12-30 found such reads in `winscp_lftpsync_setup.WinSCPextension.sh` and `system/scripts/functions.sh`; they were not read through.
 
 - [ ] **5. One start-up file**
   - **Goal:** one file in the skeleton sets the environment and writes the mount table: two lines, root mounted `noacl`, rewritten at every start so that a moved folder works. Every batch file that starts a program from `system\` calls it. The installer's generated launcher and updater call it too, and fall back to setting `PATH` and `HOME` when it is missing. The installer's own Cygwin calls use the same environment. Symlinks are made in the form that survives a copy (`CYGWIN=winsymlinks:sys`). Variables set outside (`HOME`, `CYGWIN`, `XDG_*`, `LFTP_HOME`, `CURL_HOME`, `BASH_ENV`, `ENV`, a `PATH` entry) do not steer it.
@@ -79,6 +91,7 @@ How a run goes in these repositories is in `CLAUDE.md`. The state of the item in
     - Windows `curl` reads `%HOME%\.curlrc`, and the skeleton's `home\.curlrc` holds `--insecure`. In the installer, `HOME` is set after its downloads.
     - With `PATH` holding only Cygwin's `bin`, a bare `timeout` in the updater runs Cygwin's.
     - `winscp_terminal.WinSCPextension.sh` and `winscp_terminal_quick.WinSCPextension.sh` run `"${SHELL}"`.
+    - **The WinSCP layer:** one entry point, `system/scripts/lftpsync.cmd`, is in the layer, so making it call the start-up file needs the owner's yes in phase 3. No extension is edited. The environment the extensions get from WinSCP must hold what it holds today.
     - `ConEmu.xml` is left out of updates, so its own `HOME` and `PATH` lines stay as they are on installs in use. Item 3 takes ConEmu out of new installs. Whether an install in use still has it depends on what item 3 decided.
 
 - [ ] **6. Permissions, and moving the folder**
@@ -96,6 +109,7 @@ How a run goes in these repositories is in `CLAUDE.md`. The state of the item in
   - **Done when:** `install` and `compat` pass, with checks that this folder's programs are stopped, that a program from a folder beside it is left running, and that no registry value names this folder afterwards.
   - **Earlier proposal:** plan task 7.
   - **Known traps:** two installs side by side whose names start the same, such as `LFTP4WIN` and `LFTP4WIN2`. Today `remove usb.cmd` stops eight programs by name across the whole PC: never run it to probe.
+  - **The WinSCP layer:** finding `schtasks` without a fixed `C:` drive is an edit to `winscp_lftpsync_setup.WinSCPextension.sh`. Design 7.9 approved it on 2026-12-28, before the owner's rule of 2026-12-30, so phase 3 asks again. Without a yes, that part is left out.
 
 - [ ] **8. Documentation, and closing the milestone**
   - **Goal:** `README.md` says what LFTP4WIN changes on a PC and how to undo it. Both `AGENTS.md` files carry the rules the milestone introduced. The skeleton's `help/readme.md` describes the removal helper. Phase 6 reviews both branches whole, from the commit that added this backlog.
