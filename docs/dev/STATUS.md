@@ -4,7 +4,7 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`.
 
 - **Nothing starts until the owner says so.** The owner said this on 2026-12-29. It covers starting a backlog item, and going from one phase of an item to the next where that phase waits for the owner.
 - **Workflow:** the `feature-dev` plugin, one backlog item at a time. The owner chose it on 2026-12-29 in place of the superpowers workflow, which is archived in `docs/dev/archive/superpowers/`.
-- **Backlog:** `docs/dev/BACKLOG.md`: twelve items in two milestones. Item 1 is in hand and nothing is built. The owner added item 3, taking ConEmu out, on 2026-12-29: items after it moved up by one.
+- **Backlog:** `docs/dev/BACKLOG.md`: eleven items in two milestones. Item 1 is in hand and nothing is built. Taking ConEmu out is not one of them: the owner asked for it on 2026-12-29 and set it aside on 2026-12-30, to handle later. What was found about it is kept under "Set aside by the owner" in the backlog, and no agent starts it.
 - **Scope, set by the owner on 2026-12-30:** the installer, how it unpacks the skeleton, and the Cygwin environment an install ends with. The WinSCP custom commands and the scripts they run are not changed and must keep working. The rule is in both `AGENTS.md` files and at the top of the backlog. Item 1 touches none of them.
 - **Active branch:** `modernise` in both repositories, local only. Neither is pushed: `pre-push` refuses until the owner runs `git config userdocs.allowPush true` in each.
 - **Focus, agreed with the owner on 2026-12-28:** keep the Cygwin install to its own folder, in Cygwin's own way where there is one.
@@ -14,7 +14,7 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`.
 
 - **Item in hand:** item 1, a test that fails when an install changes anything outside its folder. The owner started it on 2026-12-29.
 - **Phase:** 4 is done: the owner chose the approach on 2026-12-30. Phase 5 has not started. Nothing is built.
-- **Last completed:** the move to feature-dev, and item 3 added to the backlog.
+- **Last completed:** the move to feature-dev.
 - **Next:** the owner says when implementation, phase 5, begins.
 
 ## Decisions for the item in hand
