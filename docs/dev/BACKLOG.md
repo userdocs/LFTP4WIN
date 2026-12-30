@@ -25,7 +25,7 @@ The owner set this on 2026-12-30. The work is the installer, how it unpacks the 
 - **Earlier proposal:** the task of the archived plan that covered the same ground. Give it to phase 4 as one proposal beside the architects' own. It was never built, so nothing in it is proven.
 - **Known traps:** things measured or found on 2026-12-28 that a design must allow for.
 
-"The design" is `docs/dev/archive/superpowers/specs/2026-12-28-install-isolation-design.md`. The owner approved it on 2026-12-28. It is archived with the workflow that produced it, and it is still the requirement for milestone 1.
+"The design" is `docs/dev/archive/superpowers/specs/2026-12-28-install-isolation-design.md`. The owner approved it on 2026-12-28. It is archived with the workflow that produced it, and it is still the requirement for milestone 1, except item 3, which the owner added on 2026-12-30.
 
 "The plan" is `docs/dev/archive/superpowers/plans/2026-12-28-install-isolation.md`. It is not followed.
 
@@ -47,7 +47,34 @@ The owner set this on 2026-12-30. The work is the installer, how it unpacks the 
   - **Earlier proposal:** plan task 2.
   - **Known traps:** the old installer overwrites `setup\rootdir`, so the test saves and restores it. A change under `.github/` needs the current `docs.github.com` page read first, then `tools/dev/check-actions.ps1`.
 
-- [ ] **3. The user inside Cygwin is the Windows account**
+- [ ] **3. The installer in current PowerShell**
+  - **Goal:** the installer's work is done by PowerShell written to today's practice, in place of batch. It still installs unattended. A user can still start it by double-clicking, with no administrator rights. It keeps every feature it has today, except those the owner agrees are obsolete. Everything it downloads is checked before it is used or run.
+  - **Already decided:** the owner asked for this on 2026-12-30, in these words: "i want the lftp4win installer script brought inline with powershell 2026, it need to remain able to install unattended and not lose any existing features, unless they are obselete, like x86 support. security is paramount." So 32-bit support goes. Nothing else is decided, and the design does not cover it. Phase 3 asks:
+    - **Which PowerShell runs it.** Windows comes with Windows PowerShell 5.1. PowerShell 7 has to be installed first, which is a change to the PC that this project exists to avoid. The choices are: written to today's practice and running on both; needing 7; or the installer fetching a portable copy of 7 into the install folder.
+    - **What the user double-clicks.** Windows opens a `.ps1` in an editor and, by default, refuses to run scripts. So either a small `LFTP4WIN-installer.cmd` stays as the thing that starts PowerShell, or the way a user starts an install changes.
+    - **What "security is paramount" covers.** The candidates are under "Known traps". Some change what a user sees, so each is the owner's to accept.
+    - **Which features are obsolete**, from the full list that phase 2 makes. Named so far: 32-bit, by the owner. Candidates: the VBScript download, and settings that nothing reads.
+    - **Whether the three generated files change with it.** The updater is batch that the installer writes out a line at a time. Suggested to the owner on 2026-12-30, when asked how to handle it: ship it as a real PowerShell file in the skeleton, which is item 10, and have it check what it downloads. Not decided.
+  - **Repositories:** the installer. The skeleton only if the owner agrees to ship the updater from it.
+  - **Done when:** before anything is rewritten, the install test has a check for each feature that is kept, and they pass on today's installer. Then `install`, `outside`, `compat` and `lock` pass on the new one. An unattended run needs no key press. A download that fails its check stops the install, and nothing from it is run.
+  - **Earlier proposal:** none. Items 10 and 12 cover nearby ground: phase 4 says what is done here and what is left to them.
+  - **Known traps:**
+    - Looked up on 2026-12-30: the newest PowerShell is 7.7.1, of 2026-12-08, and 7.6 is still getting releases. This PC has both 7.7.1 and Windows PowerShell 5.1.
+    - An install in use downloads `LFTP4WIN-installer.cmd` from `master` by that name when it updates its core files, and never runs it. A file of that name has to stay on `master`.
+    - `tests/Test-Install.ps1` copies and runs `.\LFTP4WIN-installer.cmd`, `tests/Test-Lock.ps1` makes a stand-in with that name, and `README.md` tells users to run it.
+    - Features read from the installer on 2026-12-30, not a complete list: the settings at its top (`PROXY_HOST`, `PROXY_PORT`, `LFTP4WIN_USERNAME`, `CYGWIN_PACKET_MANAGER`, `CYGWIN_PACKAGES`, `INSTALL_LFTP4WIN_CORE`, `CYGWIN_MIRROR`, `CYGWIN_ARCH`, `CYGWIN_PATH`, `DELETE_CYGWIN_PACKAGE_CACHE`); `--debug`; `LFTP4WIN_UNATTENDED`; `LFTP4WIN_CORE_URL`, which also takes a `file:///` archive; three ways to download, tried in turn; writing `fstab`, `passwd` and `group`; unpacking the skeleton; writing the updater, the terminal launcher and `portable-init.sh`; removing `docs`; a 60-second pause at the end.
+    - Security, as the installer is today:
+      - Cygwin's setup program is downloaded and run with no check of who signed it. The skeleton's zip is used with no check either.
+      - The PowerShell download allows TLS 1.0 and 1.1 (line 642).
+      - The third download method writes and runs a VBScript file. It also uses a variable that is never set, so the file lands in the current folder.
+      - `portable-init.sh` downloads `apt-cyg` from another project's `master` branch into `~/bin`, with no check.
+      - The skeleton's `home/.curlrc` holds `--insecure`, so no `curl` inside an install checks a certificate. That includes the download of `apt-cyg` and, on update, of the skeleton.
+      - The generated updater fetches the installer and the package list from `master` over the network, with no check.
+    - The scope rule applies. `home/.curlrc`, and `system/etc/lftp.conf` with its `ssl:verify-certificate false`, are settings the WinSCP layer may depend on. Find out before changing either, and ask the owner.
+    - To confirm at the source in phase 2, not from memory: whether Cygwin's setup program carries a signature Windows can check without Cygwin; since which Windows version `curl.exe` and `tar.exe` are built in; Microsoft's dates for retiring VBScript; the default execution policy.
+    - `AGENTS.md` section 1 calls the installer "one Windows batch file", and its installer rules describe the `echo` lines. Both change with this item.
+
+- [ ] **4. The user inside Cygwin is the Windows account**
   - **Goal:** the user and group come from Windows through `system/etc/nsswitch.conf`, and the home folder is the folder's `home`. The installer and `portable-init.sh` no longer write `passwd` or `group`. The `LFTP4WIN_USERNAME` setting is gone.
   - **Already decided:** design 6.1, where the owner chose option A, and 7.4.
   - **Repositories:** both.
@@ -56,7 +83,7 @@ The owner set this on 2026-12-30. The work is the installer, how it unpacks the 
   - **Known traps:** measured on 2026-12-28: with `db_home: env` and `HOME` not set, home becomes the Windows profile. Every launcher must set `HOME`. `db_home: /home` gives the wrong folder on an older install's mount table.
   - **The WinSCP layer:** the user name changes, so phase 2 finds every place the layer reads it or the home folder. A search on 2026-12-30 found such reads in `winscp_lftpsync_setup.WinSCPextension.sh` and `system/scripts/functions.sh`; they were not read through.
 
-- [ ] **4. One start-up file**
+- [ ] **5. One start-up file**
   - **Goal:** one file in the skeleton sets the environment and writes the mount table: two lines, root mounted `noacl`, rewritten at every start so that a moved folder works. Every batch file that starts a program from `system\` calls it. The installer's generated launcher and updater call it too, and fall back to setting `PATH` and `HOME` when it is missing. The installer's own Cygwin calls use the same environment. Symlinks are made in the form that survives a copy (`CYGWIN=winsymlinks:sys`). Variables set outside (`HOME`, `CYGWIN`, `XDG_*`, `LFTP_HOME`, `CURL_HOME`, `BASH_ENV`, `ENV`, a `PATH` entry) do not steer it.
   - **Already decided:** design 6.2, 6.4, 7.2, 7.3 and 7.6.
   - **Repositories:** both.
@@ -71,7 +98,7 @@ The owner set this on 2026-12-30. The work is the installer, how it unpacks the 
     - **The WinSCP layer:** one entry point, `system/scripts/lftpsync.cmd`, is in the layer, so making it call the start-up file needs the owner's yes in phase 3. No extension is edited. The environment the extensions get from WinSCP must hold what it holds today.
     - `ConEmu.xml` is left out of updates, so its own `HOME` and `PATH` lines stay as they are on installs in use.
 
-- [ ] **5. Permissions, and moving the folder**
+- [ ] **6. Permissions, and moving the folder**
   - **Goal:** after the first start, nothing in the install has permissions of its own: they are reset to inherit once Cygwin setup has run, and not again at every start. The folder can be renamed or moved, including to a name with a space, brackets and an accent, and still works. `help/troubleshooting - ownership.cmd` works on a folder with a space in its name.
   - **Already decided:** design 2, 6.2 and 7.5.
   - **Repositories:** both.
@@ -79,7 +106,7 @@ The owner set this on 2026-12-30. The work is the installer, how it unpacks the 
   - **Earlier proposal:** plan task 6.
   - **Known traps:** installs in use run `system/.core-cleanup` at every start with their old mount table, so it cannot assume `noacl`. Measured: the reset takes about six seconds on a fresh install.
 
-- [ ] **6. Removing what an install leaves outside**
+- [ ] **7. Removing what an install leaves outside**
   - **Goal:** a helper in `help` removes the registry value and the `lftpsync` scheduled task that belong to this folder, and no other install's. `help/remove usb.cmd` closes only programs that run from this folder. The WinSCP extension finds `schtasks` without a fixed `C:` drive.
   - **Already decided:** design 6.3, 7.8 and 7.9.
   - **Repositories:** both.
@@ -88,7 +115,7 @@ The owner set this on 2026-12-30. The work is the installer, how it unpacks the 
   - **Known traps:** two installs side by side whose names start the same, such as `LFTP4WIN` and `LFTP4WIN2`. Today `remove usb.cmd` stops eight programs by name across the whole PC: never run it to probe.
   - **The WinSCP layer:** finding `schtasks` without a fixed `C:` drive is an edit to `winscp_lftpsync_setup.WinSCPextension.sh`. Design 7.9 approved it on 2026-12-28, before the owner's rule of 2026-12-30, so phase 3 asks again. Without a yes, that part is left out.
 
-- [ ] **7. Documentation, and closing the milestone**
+- [ ] **8. Documentation, and closing the milestone**
   - **Goal:** `README.md` says what LFTP4WIN changes on a PC and how to undo it. Both `AGENTS.md` files carry the rules the milestone introduced. The skeleton's `help/readme.md` describes the removal helper. Phase 6 reviews both branches whole, from the commit that added this backlog.
   - **Already decided:** design 7.8 for the README, and 9 for the manual check, which is the owner's to run.
   - **Repositories:** both.
@@ -101,10 +128,10 @@ Not covered by milestone 1: installing straight into a folder with a space in it
 
 An outline only. The owner has not approved any of it, so each item starts at phase 1 with nothing decided.
 
-- [ ] **8. The updater takes the skeleton from a chosen source.** The installer already can, through `LFTP4WIN_CORE_URL`.
-- [ ] **9. The terminal launcher, the updater and `portable-init.sh` become real files in the skeleton,** so that an update refreshes them.
-- [ ] **10. One Cygwin package list,** kept in the skeleton and read by both install and update.
-- [ ] **11. The installer is trimmed** to: fetch Cygwin setup, run it, unpack the skeleton, hand over.
+- [ ] **9. The updater takes the skeleton from a chosen source.** The installer already can, through `LFTP4WIN_CORE_URL`.
+- [ ] **10. The terminal launcher, the updater and `portable-init.sh` become real files in the skeleton,** so that an update refreshes them.
+- [ ] **11. One Cygwin package list,** kept in the skeleton and read by both install and update.
+- [ ] **12. The installer is trimmed** to: fetch Cygwin setup, run it, unpack the skeleton, hand over.
 
 ## Set aside by the owner
 
@@ -131,22 +158,22 @@ Not in the order above, and no agent starts it. The owner said on 2026-12-30: "l
     - `Double Click Me - WinSCP Startup.cmd` writes a comment naming `LFTP4WIN-conemu.cmd` into `fstab` at every start, and `system/etc/fstab` holds the same comment.
     - The docsify site in `docs/` and the readme files in `automation`, `downloads`, `help`, `home` and `keys` describe ConEmu as the terminal.
     - Never run `system/scripts/lftpsync.sh` or `help/remove usb.cmd` to probe.
-  - **What it changes for other items:** item 4 has three fewer entry points to change and loses its `ConEmu.xml` trap on new installs. Item 6 has one fewer program for `help/remove usb.cmd` to close. The manual check in design 9 has one fewer program.
+  - **What it changes for other items:** item 5 has three fewer entry points to change and loses its `ConEmu.xml` trap on new installs. Item 7 has one fewer program for `help/remove usb.cmd` to close. The manual check in design 9 has one fewer program.
 
 ## Loose ends
 
 Found while reading the code on 2026-12-28. None is an item yet. Fold one into the item that touches the same code, or the owner makes it an item.
 
-- The installer, and the `portable-init.sh` it writes, have the skeleton's `master.zip` URL fixed in them. Only the installer's copy can be overridden so far. Item 8 covers it.
-- The updater downloads a new `LFTP4WIN-installer.cmd` but never runs it, so the three generated files stay as they were at install time. Item 9 covers it.
-- The package list is in two places and differs: the skeleton's `system/.core-update-requirements` has `gnupg2`, `unzip`, `libjansson-devel`, `libjansson4` and `libiconv`, which the installer's `CYGWIN_PACKAGES` lacks. Item 10 covers it.
-- The start-up block (`fstab`, `portable-init.sh`, `kageant`) is written by the installer and repeated in the skeleton's `Double Click Me - WinSCP Startup.cmd`. Item 4 covers it.
+- The installer, and the `portable-init.sh` it writes, have the skeleton's `master.zip` URL fixed in them. Only the installer's copy can be overridden so far. Item 9 covers it.
+- The updater downloads a new `LFTP4WIN-installer.cmd` but never runs it, so the three generated files stay as they were at install time. Item 10 covers it.
+- The package list is in two places and differs: the skeleton's `system/.core-update-requirements` has `gnupg2`, `unzip`, `libjansson-devel`, `libjansson4` and `libiconv`, which the installer's `CYGWIN_PACKAGES` lacks. Item 11 covers it.
+- The start-up block (`fstab`, `portable-init.sh`, `kageant`) is written by the installer and repeated in the skeleton's `Double Click Me - WinSCP Startup.cmd`. Item 5 covers it.
 - `system/.core-update-excludes` names every path under `LFTP4WIN-CORE-master/`, so it only fits the `master` zip.
-- `:download_with_vbs` uses `%INSTALL_ROOT%`, which is never set.
-- The 32-bit branch may be dead: check at cygwin.com whether 32-bit Cygwin is still published before removing it.
+- `:download_with_vbs` uses `%INSTALL_ROOT%`, which is never set. Item 3 covers it.
+- The 32-bit branch goes: the owner called 32-bit support obsolete on 2026-12-30. Item 3 covers it.
 - `README.md` names a different mirror from the installer, and says the terminal is ConEmu when the default is mintty. The ConEmu part belongs to the item under "Set aside by the owner".
 - The update path (`LFTP4WIN-updater.cmd`, and `CORE_UPDATE` in `portable-init.sh`) has no test. Item 2 covers part of it.
-- Found on 2026-12-29 by reading, not run: `system/.core-cleanup` removes `../docs`, `../README.md`, `../LICENSE.txt` and `../.gitattributes` relative to the working directory. Cygwin's `/etc/profile` changes to `$HOME` first, unless `CHERE_INVOKING` is set outside. With it set, those paths are beside wherever the launcher was started. `CHERE_INVOKING` is not in the design's list of outside variables. Item 4 covers it.
+- Found on 2026-12-29 by reading, not run: `system/.core-cleanup` removes `../docs`, `../README.md`, `../LICENSE.txt` and `../.gitattributes` relative to the working directory. Cygwin's `/etc/profile` changes to `$HOME` first, unless `CHERE_INVOKING` is set outside. With it set, those paths are beside wherever the launcher was started. `CHERE_INVOKING` is not in the design's list of outside variables. Item 5 covers it.
 
 ## The owner's steps
 
