@@ -13,23 +13,38 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`.
 ## Current state
 
 - **Item in hand:** item 3, the installer in current PowerShell. The owner started it on 2026-12-31.
-- **Phase:** 3, the questions are with the owner. Nothing is built.
+- **Phase:** 4, waiting for the owner to choose the approach. Nothing is built.
 - **Last completed:** item 2, on 2026-12-31. The owner had every finding of its review fixed.
 - **Models:** the owner said on 2026-12-31 that nothing runs on Fable. The session runs on Opus and writes the code, and subagents follow the routing table in `CLAUDE.md`.
-- **Next:** the owner answers the questions of phase 3.
+- **Next:** the owner chooses the approach at the end of phase 4.
 
 ## Decisions for the item in hand
 
 Keep here, in a few lines: the owner's answers from phase 3, the approach the owner chose in phase 4, and what the owner decided about the findings in phase 6. A session that is cleared in the middle of an item picks up from this.
 
-- **Phase 3:** asked on 2026-12-31: the form of the installer, how the skeleton is checked, whether the generated files change now, `apt-cyg`, `--insecure` in `home/.curlrc`, and what is obsolete. Nothing decided yet beyond the item's own "Already decided" line.
+- **Phase 3, decided by the owner on 2026-12-31:**
+  - **Form:** one file, `LFTP4WIN-installer.cmd`, that is batch and PowerShell at once. The settings stay editable at its top.
+  - **The skeleton's zip:** strict HTTPS from GitHub, the newest `master` as now. A wrong or broken download stops the install. No releases and no fixed hash.
+  - **The generated files:** security fixes only. They stay batch and bash and keep their names. Item 10 does the rest.
+  - **Obsolete:** 32-bit, the VBScript download, the fallback from one downloader to the next, `CYGWIN_ARCH` and `CYGWIN_PATH`. An install without the skeleton stays, because the owner did not tick it.
+  - **`apt-cyg`:** stays, at one fixed version checked by its hash, and is fetched only when it is missing.
+  - **`home/.curlrc`:** not changed. Only the files the installer writes go around it. The backlog notes what stays open.
+- **Phase 4:** three proposals were put to the owner on 2026-12-31. All of them write the file by hand, keep the pause in the batch part or poll for a key, never pass the command line into PowerShell as code, keep byte-for-byte copies of the three generated files in `tests/golden/`, and check before anything runs.
+  - Smallest change: a straight port. The `set X=value` lines stay as users know them. One fast test with a stand-in for Cygwin's setup; the install test installs twice more over the first install and runs the new updater.
+  - Clean structure: a function for each stage, tested one by one. The settings become `$X = 'value'`. Two fast tests; changed settings are tested by hand and on GitHub only.
+  - Security first: every step of a redirect must be HTTPS, a file is locked from its check to its use, and the zip's list is read for paths that leave the folder. One fast test runs on today's installer and on the new one, a second tries hostile downloads, and the install test runs the new updater.
+  - Recommended: security first, with the `set` lines of the first proposal.
+  - All three proposed the Windows signature for Cygwin's setup. Cygwin's own key is better: it is the project's and not a person's, and it was there before.
+- **Tried for the design:** asked for TLS 1.2 or newer, both PowerShells refuse the TLS 1.1 address. 5.1 follows a redirect from HTTPS to HTTP and 7 refuses it, so the installer has to look at every step. A file held open for reading only cannot be swapped and still runs. `[IO.Directory]::Delete` on a link removes the link and not what it points to. Cygwin's setup takes `--proxy host:port`.
 
 Found in phase 2, on 2026-12-31. **Tried** means it was run, the rest was read.
 
 - **Windows PowerShell 5.1 is on its way out.** Microsoft announced it on 2026-11-17 ([KB5137172](https://support.microsoft.com/servicing/os/windows/docs/2026/11/kb5137172-windows-powershell-5-1-deprecation)): supported now, and in Windows 11 26H2 as always; an optional feature, on by default, in the next Windows; gone in a later one, with no date. So whatever starts the installer has to take `pwsh` when `powershell.exe` is not there.
 - **One file can be both** batch and PowerShell. Tried in a folder named with a space, brackets, `&`, `!` and an accent, with 5.1 and 7.7.1, exit code passed on. An updater in use fetches `LFTP4WIN-installer.cmd` alone, and `tests/Test-Install.ps1` copies that one file, so an installer in two files reaches neither whole.
 - **5.1 started from PowerShell 7** inherits `PSModulePath` and cannot load `Get-AuthenticodeSignature`. Tried. Clearing the variable first is enough. The install test starts it that way.
-- **Cygwin's setup** (2.941 now) checks the signature of the package list and the hash of every package itself, so a mirror need not be trusted. The program is signed, `Valid` in both PowerShells and timestamped, `cygwin.com/sha512.sum` holds its hash, and there is a `.sig` file beside it.
+- **Cygwin's setup** (2.941 now) checks the signature of the package list and the hash of every package itself, so a mirror need not be trusted. There are two signatures on the program itself, both tried in 5.1 and 7:
+  - **Cygwin's own key**, in `setup-x86_64.exe.sig` beside it. This is the check the Cygwin FAQ describes. The RSA key `56405CF6FCC81574682A5D561A698DE9E2E56300`, made on 2020-02-27, is in `cygwin.com/key/pubring.asc`. It is good for 2.913, 2.932, 2.934, 2.936, 2.938, 2.940 and 2.941. Plain .NET verifies it with no `gpg`, and one changed bit fails.
+  - **The Windows signature** of `Jon Turney`, a person's certificate until 2027-04-02. Not there on 2.932 of April 2024, there on 2.934 of May 2025.
 - **GitHub does not promise the bytes** of `archive/<commit>.zip`, so a fixed hash of one can break. Release assets keep theirs, and the releases API gives a `digest` for each.
 - **The dates for the fallbacks:** `curl` and `tar` are in Windows since Insider build 17063 of December 2017. VBScript is off by default from about 2027. The default execution policy on a client is `Restricted`; `-ExecutionPolicy Bypass` goes past it, but not past Group Policy.
 - **Bugs of today's installer, tried:** a folder with a space in its name fails, though `README.md` says it works; a page that says "404" is taken for the skeleton's zip; a program named `curl` beside the installer is run in place of the real one; a failed download does not stop the install.
