@@ -31,7 +31,7 @@ The main session runs on Opus at medium effort (`.claude/settings.json`) and wri
 | Proposing an architecture (phase 4) | `feature-dev:code-architect`, two or three at once | sonnet / medium |
 | Reviewing the change (phase 6) | `feature-dev:code-reviewer`, three at once | sonnet / high |
 | Reviewing a small fix again | one `feature-dev:code-reviewer` | sonnet / medium |
-| Reviewing a change to the `echo` lines that write the generated files, anything that downloads or runs a program, or anything that deletes files or registry values | `feature-dev:code-reviewer`, three at once | opus / high |
+| Reviewing a change to the generated files (the `Get-...Text` functions of the installer, and `tests/golden/`), anything that downloads or runs a program, or anything that deletes files or registry values | `feature-dev:code-reviewer`, three at once | opus / high |
 | The last review of a milestone | `feature-dev:code-reviewer`, three at once | opus / high |
 | Anything else, such as reading a web page | whichever agent fits | sonnet / medium |
 
