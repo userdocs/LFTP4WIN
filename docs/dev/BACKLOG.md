@@ -89,7 +89,8 @@ The owner set this on 2026-12-30. The work is the installer, how it unpacks the 
   - **Repositories:** both.
   - **Done when:** `install` and `compat` pass, with checks for the mount, the environment inside, every entry point calling the file, a second start while one is running, and a start with nothing set outside, as Task Scheduler does.
   - **Earlier proposal:** plan tasks 4 and 5.
-  - **Known traps:** The updater in installs already in use writes no `fstab`: after a start from `Double Click Me` and a move of the folder, it would run with the stale root line (found by reading, 2026-12-31).
+  - **Known traps:**
+    - The updater in installs already in use writes no `fstab`: after a start from `Double Click Me` and a move of the folder, it would run with the stale root line (found by reading, 2026-12-31).
     - A root line that names the old place must be gone before any Cygwin program runs in a moved folder: with a stale line, `/etc` and `/tmp` are not found.
     - A path in the mount table needs `\040` for a space and UTF-8 for an accent. Written from `cmd`, it depends on the console's code page.
     - Windows `curl` reads `%HOME%\.curlrc`, and the skeleton's `home\.curlrc` holds `--insecure`. In the installer, `HOME` is set after its downloads.
