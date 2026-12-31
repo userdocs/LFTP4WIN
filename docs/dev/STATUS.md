@@ -13,10 +13,10 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`.
 ## Current state
 
 - **Item in hand:** item 2, a check that an older install still works. The owner started it on 2026-12-31.
-- **Phase:** 4, waiting for the owner to choose the approach. Nothing is built.
+- **Phase:** 4 is done: the owner chose the approach on 2026-12-31. Phase 5 has not started. Nothing is built.
 - **Last completed:** item 1, on 2026-12-31.
 - **Models:** the owner said on 2026-12-31 that nothing runs on Fable. The session runs on Opus and writes the code, and subagents follow the routing table in `CLAUDE.md`.
-- **Next:** the owner chooses the approach at the end of phase 4.
+- **Next:** the owner says when implementation, phase 5, begins.
 
 ## Decisions for the item in hand
 
@@ -26,7 +26,13 @@ Keep here, in a few lines: the owner's answers from phase 3, the approach the ow
 - **Phase 4:** three proposals were put to the owner on 2026-12-31, beside plan task 2. All three run the old install's own updater and launchers, prove the update with a marker file, check effects and not exit codes, and give `tests/Test-Lock.ps1` a lock file of its own through a new `-LockPath`.
   - Smallest change: `tests/Test-Compat.ps1` alone, about 60 lines repeated from the install test; one update.
   - Shared code: everything the two tests have in common moves to `tests/Common.ps1`; one update.
-  - Most coverage (recommended): a small `tests/Common.ps1` with the lock, the packing and the checks; two updates and a renamed folder; every shipped file compared; in the workflows each test on a runner of its own.
+  - Most coverage: a small `tests/Common.ps1` with the lock, the packing and the checks; two updates and a renamed folder; every shipped file compared; in the workflows each test on a runner of its own.
+- **Chosen by the owner on 2026-12-31: most coverage.**
+  - `tests/Common.ps1` holds only what both tests must agree on: `Enter-InstallTestLock`, `New-CoreArchive` with an optional marker file, `Test-That`, `Complete-Checks`. The snapshot variables and the `finally` stay at script level in each test: assigned inside a function they are lost, and the registry is then not restored.
+  - Stages of `tests/Test-Compat.ps1`: old install; start from the terminal launcher; plant user settings; update 1; start from the terminal launcher and from `Double Click Me`; rename the folder; update 2; start again. Each start checks home, `getent`, `ssh -G`, `lftp`, the shell functions, the ssh-pageant socket and the output for errors. Each update checks the marker and the planted settings, and the first compares every shipped file. The user name is not checked, because item 4 changes it.
+  - Workflows: one job with a matrix of the two scripts, a runner each, 30 minutes.
+- **Order:** see `Test-Lock.ps1` fail for want of `-LockPath`; take out `Common.ps1` and show that the install test does the same as before; write `Test-Compat.ps1` and see its checks fail against a scratch clone of the skeleton with breaks in it; gates, workflows, documents.
+- **Not measured:** an old install after its folder is renamed. If that fails today, it is a finding for the owner, not something to work around.
 
 Measured on 2026-12-31 with a throwaway old install, for whoever builds it:
 
