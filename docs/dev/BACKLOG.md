@@ -31,7 +31,7 @@ The owner set this on 2026-12-30. The work is the installer, how it unpacks the 
 
 ## Milestone 1: the install keeps to its folder
 
-- [ ] **1. A test that fails when an install changes anything outside its folder**
+- [x] **1. A test that fails when an install changes anything outside its folder**
   - **Goal:** the install test records the outside before and after an install, and fails on any difference except the one registry value Cygwin always writes. The outside is: the registry under `Software\Cygwin` in both hives, the user and machine environment, scheduled tasks, shortcuts on the Desktop and Start Menu, and the watched files in the user profile. Cygwin setup stops writing `setup\rootdir`. The test removes the registry values it caused.
   - **Already decided:** design 2, 7.1 and 7.7.
   - **Repositories:** installer only.
@@ -45,7 +45,7 @@ The owner set this on 2026-12-30. The work is the installer, how it unpacks the 
   - **Repositories:** both. This item is finished before any item changes what the skeleton ships.
   - **Done when:** `compat` passes in both repositories on today's skeleton.
   - **Earlier proposal:** plan task 2.
-  - **Known traps:** the old installer overwrites `setup\rootdir`, so the test saves and restores it. A change under `.github/` needs the current `docs.github.com` page read first, then `tools/dev/check-actions.ps1`.
+  - **Known traps:** the old installer overwrites `setup\rootdir` and `setup\x86_64\rootdir`, so the test saves and restores both. `Restore-OutsideRegistry` in `tests/Outside.ps1` does that. A change under `.github/` needs the current `docs.github.com` page read first, then `tools/dev/check-actions.ps1`.
 
 - [ ] **3. The installer in current PowerShell**
   - **Goal:** the installer's work is done by PowerShell written to today's practice, in place of batch. It still installs unattended. A user can still start it by double-clicking, with no administrator rights. It keeps every feature it has today, except those the owner agrees are obsolete. Everything it downloads is checked before it is used or run.
@@ -64,7 +64,7 @@ The owner set this on 2026-12-30. The work is the installer, how it unpacks the 
     - Features read from the installer on 2026-12-30, not a complete list: the settings at its top (`PROXY_HOST`, `PROXY_PORT`, `LFTP4WIN_USERNAME`, `CYGWIN_PACKET_MANAGER`, `CYGWIN_PACKAGES`, `INSTALL_LFTP4WIN_CORE`, `CYGWIN_MIRROR`, `CYGWIN_ARCH`, `CYGWIN_PATH`, `DELETE_CYGWIN_PACKAGE_CACHE`); `--debug`; `LFTP4WIN_UNATTENDED`; `LFTP4WIN_CORE_URL`, which also takes a `file:///` archive; three ways to download, tried in turn; writing `fstab`, `passwd` and `group`; unpacking the skeleton; writing the updater, the terminal launcher and `portable-init.sh`; removing `docs`; a 60-second pause at the end.
     - Security, as the installer is today:
       - Cygwin's setup program is downloaded and run with no check of who signed it. The skeleton's zip is used with no check either.
-      - The PowerShell download allows TLS 1.0 and 1.1 (line 642).
+      - The PowerShell download allows TLS 1.0 and 1.1 (label `:download_with_powershell`).
       - The third download method writes and runs a VBScript file. It also uses a variable that is never set, so the file lands in the current folder.
       - `portable-init.sh` downloads `apt-cyg` from another project's `master` branch into `~/bin`, with no check.
       - The skeleton's `home/.curlrc` holds `--insecure`, so no `curl` inside an install checks a certificate. That includes the download of `apt-cyg` and, on update, of the skeleton.
@@ -150,7 +150,7 @@ Not in the order above, and no agent starts it. The owner said on 2026-12-30: "l
   - **Done when:** the install test fails on the skeleton as it is today, because it finds ConEmu; then `install` and `compat` pass, with checks that `system\applications\conemu` is not in a new install, that no shipped file names ConEmu, and that an older install still starts its terminal after it updates. `git grep -i conemu` in both branches finds only the agreed exceptions.
   - **Earlier proposal:** none.
   - **Known traps:**
-    - Counted on 2026-12-29: 187 of the skeleton's 610 tracked files are under `system/applications/conemu`, about 27 MB, and 34 other skeleton files name ConEmu. In the installer: lines 51 and 506 to 512 of `LFTP4WIN-installer.cmd`, `README.md`, and `tests/Test-Install.ps1` line 238, which expects `ConEmu64.exe` to be there.
+    - Counted on 2026-12-29: 187 of the skeleton's 610 tracked files are under `system/applications/conemu`, about 27 MB, and 34 other skeleton files name ConEmu. In the installer: the comment above `INSTALL_LFTP4WIN_CORE` and the `echo` lines of the terminal launcher in `LFTP4WIN-installer.cmd`, `README.md`, and the skeleton checks in `tests/Test-Install.ps1`, which expect `ConEmu64.exe` to be there.
     - The scheduled task that `winscp_lftpsync_setup.WinSCPextension.sh` creates runs `system/scripts/lftpsync.cmd`, which starts ConEmu. A task made by an install in use keeps pointing at that file, so the file keeps its name and place.
     - Eleven WinSCP extensions have a `TERMINAL` option whose value is used in their `@command` line. In four it is a checkbox with only ConEmu as the other choice, so the option cannot simply go. `winscp_iperf3.WinSCPextension.sh` also has a branch of its own for ConEmu.
     - `system/scripts/functions.sh` clears sockets from `/tmp` when no `conemu-cyg-64` process is left. Without ConEmu that test is always true.

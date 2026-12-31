@@ -104,7 +104,8 @@ try {
   $InstallDir = (Resolve-Path -LiteralPath $InstallDir).Path
 
   # Taken with the lock held, so that no other install test is in it.
-  $installRoots = @(Get-OutsidePathForm -Path (Join-Path $InstallDir 'system'))
+  # Cygwin setup writes the folder as it is given, cygwin1.dll where it really is.
+  $installRoots = @($InstallDir, (Get-OutsideRealPath -Path $InstallDir) | ForEach-Object { Join-Path $_ 'system' })
   $outsideBefore = Get-OutsideState
 
   # ---------------------------------------------------------------------------
@@ -197,7 +198,11 @@ try {
       & "$InstallDir\system\bin\bash.exe" @BashArgs
       $script:bashExit = $LASTEXITCODE
     } finally {
-      foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }
+      # Since PowerShell 7.5, setting one to $null through .NET leaves it there, empty.
+      foreach ($name in $names) {
+        if ($null -eq $saved[$name]) { Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue }
+        else { Set-Item -LiteralPath "Env:$name" -Value $saved[$name] }
+      }
     }
   }
 
@@ -309,9 +314,15 @@ try {
   Write-Host '== Nothing changed outside the folder'
   # One failed check for each difference, so that a change somebody else made
   # to this PC meanwhile can be told from one the install made.
-  $outsideChanges = @(Compare-OutsideState -Before $outsideBefore -After (Get-OutsideState) -AllowedInstallRoot $installRoots)
-  foreach ($change in $outsideChanges | Select-Object -First 20) { Test-That "outside: $change" { $false } }
-  if ($outsideChanges.Count -gt 20) { Test-That "outside: and $($outsideChanges.Count - 20) more" { $false } }
+  $outsideAfter = Get-OutsideState
+  # Cygwin always writes this one, so not seeing it means looking in the wrong place.
+  Test-That 'outside: the value Cygwin always writes is seen' {
+    @($outsideAfter.Keys | Where-Object {
+      $_ -match '\\Cygwin\\Installations\\' -and (Test-OutsideRoot -Data ($outsideAfter[$_] -replace '^String:') -Root $installRoots)
+    }).Count -gt 0
+  }
+  $outsideChanges = @(Compare-OutsideState -Before $outsideBefore -After $outsideAfter -AllowedInstallRoot $installRoots)
+  foreach ($change in $outsideChanges) { Test-That "outside: $change" { $false } }
   if (-not $outsideChanges.Count) { Test-That 'outside: nothing changed' { $true } }
 
   # ---------------------------------------------------------------------------

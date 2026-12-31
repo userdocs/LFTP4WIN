@@ -86,6 +86,8 @@ try {
     @(Compare-OutsideState -Before $old -After $new -AllowedInstallRoot $root).Count -eq 1
   }
 
+  $hash = '^\w+:sha256 [0-9a-f]{12}$'
+
   Write-Host '== Registry reader'
   $key = $user.CreateSubKey($scratch)
   $key.SetValue('plain', 'text')
@@ -104,7 +106,7 @@ try {
   Test-That 'reads nothing else' { $state.Count -eq 5 }
   Test-That 'a missing key is empty' { (Get-OutsideRegistryState -Key "HKCU\$scratch\missing").Count -eq 0 }
   $hidden = Get-OutsideRegistryState -Key "HKCU\$scratch" -HashData
-  Test-That 'hides data when asked' { -not ($hidden.Values -match 'text|SystemRoot|unnamed|value') }
+  Test-That 'hides data when asked' { $hidden.Count -eq 5 -and @($hidden.Values -notmatch $hash).Count -eq 0 }
   Test-That 'hidden data still shows a change' {
     $key.SetValue('plain', 'other')
     $now = Get-OutsideRegistryState -Key "HKCU\$scratch" -HashData
@@ -128,76 +130,117 @@ try {
     $key.SetValue('added', $root)
     @(Restore-OutsideRegistry -Before $null -InstallRoot $root -CygwinKey $scratch).Count -eq 0 -and $key.GetValue('added') -ceq $root
   }
+  Test-That 'an install known by two paths is found by either' {
+    @(Restore-OutsideRegistry -Before $start -InstallRoot 'X:\system', $root -CygwinKey $scratch).Count -eq 1 -and
+      $key.GetValueNames() -notcontains 'added'
+  }
   Test-That 'does nothing without an install folder' {
+    $key.SetValue('added', $root)
     @(Restore-OutsideRegistry -Before $start -InstallRoot @() -CygwinKey $scratch).Count -eq 0 -and $key.GetValue('added') -ceq $root
   }
   $key.Dispose()
 
   Write-Host '== Shortcut reader'
   $menu = Join-Path $work 'menu'
-  New-Item -ItemType Directory -Path (Join-Path $menu 'inner\deep') | Out-Null
+  $elsewhere = Join-Path $work 'elsewhere'
+  New-Item -ItemType Directory -Path (Join-Path $menu 'inner\deep'), $elsewhere | Out-Null
+  $top = Join-Path $menu 'top.lnk'
   $link = Join-Path $menu 'inner\deep\a.lnk'
-  Set-Content -LiteralPath $link -Value 'x'
-  Set-Content -LiteralPath (Join-Path $menu 'note.txt') -Value 'x'
-  Test-That 'leaves subfolders alone unless asked' { (Get-OutsideShortcutState -Folder $menu).Count -eq 0 }
+  foreach ($file in $top, $link, (Join-Path $menu 'note.txt'), (Join-Path $elsewhere 'b.lnk')) { Set-Content -LiteralPath $file -Value 'x' }
+  $junction = Join-Path $menu 'junction'
+  New-Item -ItemType Junction -Path $junction -Value $elsewhere | Out-Null
+  Test-That 'finds only what is directly in the folder' {
+    (Get-OutsideShortcutState -Folder $menu).Keys -join ' ' -eq "lnk:$top"
+  }
   $state = Get-OutsideShortcutState -Recurse -Folder $menu, (Join-Path $work 'missing'), ''
-  Test-That 'finds a shortcut in a subfolder, and only that' { $state.Count -eq 1 -and $state.ContainsKey("lnk:$link") }
-  Test-That 'sees a shortcut being rewritten' {
-    Set-Content -LiteralPath $link -Value 'longer'
-    (Get-OutsideShortcutState -Recurse -Folder $menu)["lnk:$link"] -ne $state["lnk:$link"]
+  Test-That 'finds subfolders too when asked, but does not follow a junction' {
+    $state.Count -eq 2 -and $state.ContainsKey("lnk:$top") -and $state.ContainsKey("lnk:$link")
+  }
+  Test-That 'sees a shortcut being rewritten with the same size' {
+    (Get-Item -LiteralPath $link).LastWriteTimeUtc = [DateTime]::UtcNow.AddMinutes(1)
+    $now = Get-OutsideShortcutState -Recurse -Folder $menu
+    $changes = @(Compare-OutsideState -Before $state -After $now -AllowedInstallRoot $root)
+    $changes.Count -eq 1 -and $changes[0].StartsWith("changed: lnk:$link = ")
+  }
+
+  Test-That 'two names that only a dictionary calls equal stay two' {
+    # Windows PowerShell's own @{} takes these for the same name.
+    $folder = Join-Path $work 'names'
+    New-Item -ItemType Directory -Path $folder | Out-Null
+    foreach ($name in "stra$([char]0xDF)e.lnk", 'strasse.lnk') { Set-Content -LiteralPath (Join-Path $folder $name) -Value 'x' }
+    (Get-OutsideShortcutState -Folder $folder).Count -eq 2
   }
 
   Write-Host '== Profile reader'
   $profileDir = Join-Path $work 'profile'
-  New-Item -ItemType Directory -Path (Join-Path $profileDir '.ssh\keys') | Out-Null
-  Set-Content -LiteralPath (Join-Path $profileDir '.bashrc') -Value 'x'
-  Set-Content -LiteralPath (Join-Path $profileDir '.other') -Value 'x'
-  Set-Content -LiteralPath (Join-Path $profileDir '.ssh\known_hosts') -Value 'x'
-  Set-Content -LiteralPath (Join-Path $profileDir '.ssh\keys\k') -Value 'x'
-  $names = '.bashrc', '.ssh', '.lftp'
+  New-Item -ItemType Directory -Path (Join-Path $profileDir '.ssh\keys'), (Join-Path $profileDir '.local\share') | Out-Null
+  foreach ($file in '.bashrc', '.other', '.ssh\known_hosts', '.ssh\keys\k') { Set-Content -LiteralPath (Join-Path $profileDir $file) -Value 'x' }
+  $names = '.bashrc', '.ssh', '.lftp', '.local', '.local\share\lftp'
   $state = Get-OutsideProfileState -Folder $profileDir -Name $names
+
+  # The differences between the profile now and as it was first read.
+  function Get-ProfileChange {
+    $now = Get-OutsideProfileState -Folder $profileDir -Name $names
+    @(Compare-OutsideState -Before $state -After $now -AllowedInstallRoot $root)
+  }
+
   Test-That 'reads the named files and one level of a named folder' {
-    (($state.Keys | Sort-Object) -join ' ') -eq 'profile:.bashrc profile:.ssh profile:.ssh\keys profile:.ssh\known_hosts'
+    (($state.Keys | Sort-Object) -join ' ') -eq
+      'profile:.bashrc profile:.local profile:.local\share profile:.ssh profile:.ssh\keys profile:.ssh\known_hosts'
   }
   Test-That 'sees a file being created' {
     Set-Content -LiteralPath (Join-Path $profileDir '.ssh\config') -Value 'x'
-    $now = Get-OutsideProfileState -Folder $profileDir -Name $names
-    (Compare-OutsideState -Before $state -After $now -AllowedInstallRoot $root) -like 'added: profile:.ssh\config = *'
+    @((Get-ProfileChange) -like 'added: profile:.ssh\config = *').Count -eq 1
   }
-  Test-That 'sees a file being changed' {
-    Set-Content -LiteralPath (Join-Path $profileDir '.bashrc') -Value 'longer'
-    (Get-OutsideProfileState -Folder $profileDir -Name $names)['profile:.bashrc'] -ne $state['profile:.bashrc']
+  Test-That 'sees a file being changed with the same size' {
+    (Get-Item -LiteralPath (Join-Path $profileDir '.bashrc') -Force).LastWriteTimeUtc = [DateTime]::UtcNow.AddMinutes(1)
+    @((Get-ProfileChange) -like 'changed: profile:.bashrc = *').Count -eq 1
   }
   Test-That 'sees a named folder being created' {
     New-Item -ItemType Directory -Path (Join-Path $profileDir '.lftp') | Out-Null
-    (Get-OutsideProfileState -Folder $profileDir -Name $names).ContainsKey('profile:.lftp')
+    @((Get-ProfileChange) -like 'added: profile:.lftp = *').Count -eq 1
+  }
+  Test-That 'sees a named folder being created further down' {
+    New-Item -ItemType Directory -Path (Join-Path $profileDir '.local\share\lftp') | Out-Null
+    @((Get-ProfileChange) -like 'added: profile:.local\share\lftp = *').Count -eq 1
+  }
+  Test-That 'a link to a missing folder does not stop it' {
+    $gone = Join-Path $work 'gone'
+    New-Item -ItemType Directory -Path $gone | Out-Null
+    New-Item -ItemType Junction -Path (Join-Path $profileDir '.gnupg') -Value $gone | Out-Null
+    [IO.Directory]::Delete($gone)
+    $null -ne (Get-OutsideProfileState -Folder $profileDir -Name '.gnupg')
   }
 
-  Write-Host '== Path forms'
+  Write-Host '== Real path'
+  # The temp folder can itself be reached through a link or a short name.
+  $real = Get-OutsideRealPath -Path $elsewhere
+  Test-That 'a folder is found under its own name' { $real -like '?:\*\elsewhere' }
+  Test-That 'a junction gives the folder it leads to' { (Get-OutsideRealPath -Path $junction) -eq $real }
   $longDir = Join-Path $work 'a long folder name'
   New-Item -ItemType Directory -Path $longDir | Out-Null
-  Test-That 'an ordinary path is given back' { @(Get-OutsidePathForm -Path $longDir) -contains $longDir }
   $shortDir = (New-Object -ComObject Scripting.FileSystemObject).GetFolder($longDir).ShortPath
   if ($shortDir -match '~[^\\]*$') {
-    Test-That 'a short path is also given in its long form' {
-      # The temp folder itself can be in short form, so compare the end.
-      $forms = @(Get-OutsidePathForm -Path $shortDir)
-      $forms -contains $shortDir -and @($forms -like '*\a long folder name').Count -eq 1
-    }
+    Test-That 'a short name gives the long one' { (Get-OutsideRealPath -Path $shortDir) -like '*\a long folder name' }
   } else {
     Write-Host 'SKIP  this drive makes no short names, so the long form of one was not checked'
   }
-
+  Test-That 'a missing folder is an error' {
+    try { Get-OutsideRealPath -Path (Join-Path $work 'missing') | Out-Null; $false } catch { $true }
+  }
   Write-Host '== This machine'
   $clock = [Diagnostics.Stopwatch]::StartNew()
   $first = Get-OutsideState
   $seconds = $clock.Elapsed.TotalSeconds
   Test-That ('a snapshot takes under 10 seconds ({0:n1})' -f $seconds) { $seconds -lt 10 }
-  foreach ($kind in 'reg:HKCU\Environment\', 'reg:HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment\', 'task:\', 'lnk:') {
+  foreach ($kind in 'reg:HKCU\Environment\', 'reg:HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment\', 'task:\', "lnk:$([Environment]::GetFolderPath('CommonPrograms'))\") {
     Test-That "it holds $kind" { @($first.Keys | Where-Object { $_.StartsWith($kind, 'OrdinalIgnoreCase') }).Count -gt 0 }
   }
+  Test-That 'it hides every environment value' {
+    @($first.Keys | Where-Object { $_ -match '^reg:(HKCU\\Environment|HKLM\\SYSTEM)\\' -and $first[$_] -notmatch $hash }).Count -eq 0
+  }
   Test-That 'two in a row are the same' {
-    # An install test can be running beside this one, so allow for one change.
+    # An install test can be running beside this one, so try up to three times.
     foreach ($attempt in 1..3) {
       $second = Get-OutsideState
       $changes = @(Compare-OutsideState -Before $first -After $second -AllowedInstallRoot @())
@@ -218,6 +261,10 @@ try {
   }
 } finally {
   $user.DeleteSubKeyTree($scratch, $false)
+  # Taken away first, so that nothing is deleted through them.
+  foreach ($path in 'menu\junction', 'profile\.gnupg') {
+    try { [IO.Directory]::Delete((Join-Path $work $path)) } catch [IO.IOException] { }
+  }
   Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
 }
 
