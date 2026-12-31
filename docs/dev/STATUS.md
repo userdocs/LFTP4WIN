@@ -13,10 +13,10 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`.
 ## Current state
 
 - **Item in hand:** item 1, a test that fails when an install changes anything outside its folder. The owner started it on 2026-12-29.
-- **Phase:** 5, implementation. The owner said to start on 2026-12-31. The helper, its self-test and the `outside` gate are built. The install test does not use them yet.
+- **Phase:** 6, review. Phase 5 is done: the install test uses the helper, and both calls of Cygwin setup have `--no-write-registry`.
 - **Models:** the owner said on 2026-12-31 that nothing runs on Fable. The session runs on Opus and writes the code, and subagents follow the routing table in `CLAUDE.md`. Item 1 changes the generated updater and removes registry values, so its phase 6 reviewers are on the table's opus / high row.
 - **Last completed:** the move to feature-dev.
-- **Next:** wire the helper into `tests/Test-Install.ps1` and see it fail, then add `--no-write-registry` to both setup calls.
+- **Next:** the owner decides what happens to the findings of the review.
 
 ## Decisions for the item in hand
 
@@ -40,7 +40,7 @@ Found in phase 2, for whoever builds it:
 
 - The workflows have never run on GitHub, because nothing is pushed.
 - The skeleton's `export-ignore` lines are proven with `git archive` only.
-- Test installs on the development PC each left a value under `HKCU\Software\Cygwin\Installations`, and the last one set `setup\rootdir`. The owner has been asked whether to remove them.
+- Test installs made before item 1 left 8 values under `HKCU\Software\Cygwin\Installations` on the development PC (the ones naming `lftp4win-test-*` or `scratchpad`), and `setup\rootdir` and `setup\x86_64\rootdir` still name one of them. The other 20 values there are the owner's. The owner has been asked whether to remove the 8 and the two. Installs from now on leave none.
 - The rest is under "The owner's steps" and "Loose ends" in the backlog.
 
 ## Cautions
@@ -50,7 +50,7 @@ Found in phase 2, for whoever builds it:
 
 ## Latest verification
 
-- 2026-12-31, on the helper and its self-test, here only: `install` (49 of 49), `lock`, `outside` and `actions` pass.
+- 2026-12-31, item 1, each repository on its own. Before the option was added, `install` failed on `setup\rootdir`, `setup\x86_64\rootdir` and the updater check, and on nothing else. With it, here: `install` (51 of 51), `lock`, `outside` and `actions` pass. Skeleton: `install` (51 of 51) and `actions` pass. The generated updater was read, not run.
 - 2026-12-29, after the move to feature-dev: `actions` passes in both repositories. `install` and `lock` were not run again: no installer file, test or shipped skeleton file changed. `git archive` of the skeleton holds nothing under `docs/dev`.
 - 2026-12-28, on the files of the tooling commit, each repository run on its own. Here: `install` (49 of 49 checks), `lock` and `actions` pass. Skeleton: `install` (49 of 49) and `actions` pass.
 

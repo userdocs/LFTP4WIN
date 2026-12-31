@@ -147,6 +147,7 @@ echo.
   --delete-orphans ^
   --upgrade-also ^
   --no-replaceonreboot ^
+  --no-write-registry ^
   --quiet-mode ^
   --packages %CYGWIN_PACKAGES% %CYGWIN_PACKET_MANAGER% || goto :fail
 
@@ -384,6 +385,7 @@ echo     --no-desktop ^^
 echo     --delete-orphans ^^
 echo     --upgrade-also ^^
 echo     --no-replaceonreboot ^^
+echo     --no-write-registry ^^
 echo     --quiet-mode ^^
 echo     --packages !C_U_R! %%PACKETMANAGER%%
 echo.

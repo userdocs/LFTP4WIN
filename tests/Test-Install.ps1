@@ -6,7 +6,11 @@
 .DESCRIPTION
   Does a real install (Cygwin plus the LFTP4WIN-CORE skeleton), runs the first
   start step the launchers run, and checks that what the installer and the
-  skeleton expect from each other is in place.
+  skeleton expect from each other is in place. It also fails when anything
+  outside the install folder changed: the registry, environment variables,
+  scheduled tasks, shortcuts or known files in the user's profile. Outside.ps1
+  says exactly what is watched. The registry values the install did write are
+  taken back at the end.
 
   The GitHub Actions workflow in both LFTP4WIN and LFTP4WIN-CORE runs this
   script. It can also be run by hand on Windows. It needs git on PATH when
@@ -53,6 +57,8 @@ $ErrorActionPreference = 'Stop'
 
 if ($CorePath -and $CoreUrl) { throw 'Use -CorePath or -CoreUrl, not both.' }
 
+. (Join-Path $PSScriptRoot 'Outside.ps1')
+
 $InstallerPath = (Resolve-Path -LiteralPath $InstallerPath).Path
 $tempRoot = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [IO.Path]::GetTempPath() }
 $runId = [Guid]::NewGuid().ToString('N').Substring(0, 8)
@@ -82,6 +88,10 @@ while (-not $lock) {
   }
 }
 
+# Set before anything can fail, because the clean-up at the end reads them.
+$outsideBefore = $null
+$installRoots = @()
+
 try {
   if (-not $InstallDir) { $InstallDir = Join-Path $tempRoot "lftp4win-test-$runId" }
   if (Test-Path -LiteralPath $InstallDir) {
@@ -92,6 +102,10 @@ try {
     New-Item -ItemType Directory -Path $InstallDir | Out-Null
   }
   $InstallDir = (Resolve-Path -LiteralPath $InstallDir).Path
+
+  # Taken with the lock held, so that no other install test is in it.
+  $installRoots = @(Get-OutsidePathForm -Path (Join-Path $InstallDir 'system'))
+  $outsideBefore = Get-OutsideState
 
   # ---------------------------------------------------------------------------
   # Pack the local LFTP4WIN-CORE checkout the same way GitHub packs master.zip
@@ -165,7 +179,7 @@ try {
   # Returns what bash wrote to standard output and sets $script:bashExit.
   function Invoke-InstalledBash {
     param([string[]]$BashArgs)
-    $names = 'LFTP4WIN_BASE', 'LFTP4WIN_ROOT', 'PATH', 'USERNAME', 'HOME', 'GROUP', 'GRP', 'SHELL'
+    $names = 'LFTP4WIN_BASE', 'LFTP4WIN_ROOT', 'PATH', 'USERNAME', 'HOME', 'GROUP', 'GRP', 'SHELL', 'CHERE_INVOKING'
     $saved = @{}
     foreach ($name in $names) { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
     try {
@@ -177,6 +191,9 @@ try {
       $env:GROUP = 'None'
       $env:GRP = $null
       $env:SHELL = '/bin/bash'
+      # With this set, a login shell stays in the caller's folder, and the first
+      # start then deletes ../docs and ../README.md there.
+      $env:CHERE_INVOKING = $null
       & "$InstallDir\system\bin\bash.exe" @BashArgs
       $script:bashExit = $LASTEXITCODE
     } finally {
@@ -219,6 +236,9 @@ try {
   }
   Test-That 'portable-init.sh has unix line endings' {
     [IO.File]::ReadAllBytes((Get-InstallPath 'system\portable-init.sh')) -notcontains 13
+  }
+  Test-That 'the updater keeps Cygwin setup out of the registry' {
+    (Get-Content -LiteralPath (Get-InstallPath 'LFTP4WIN-updater.cmd') -Raw) -match '--no-write-registry \^'
   }
 
   Write-Host ''
@@ -285,6 +305,15 @@ try {
     Test-That 'bash is there to run the first start' { $false }
   }
 
+  Write-Host ''
+  Write-Host '== Nothing changed outside the folder'
+  # One failed check for each difference, so that a change somebody else made
+  # to this PC meanwhile can be told from one the install made.
+  $outsideChanges = @(Compare-OutsideState -Before $outsideBefore -After (Get-OutsideState) -AllowedInstallRoot $installRoots)
+  foreach ($change in $outsideChanges | Select-Object -First 20) { Test-That "outside: $change" { $false } }
+  if ($outsideChanges.Count -gt 20) { Test-That "outside: and $($outsideChanges.Count - 20) more" { $false } }
+  if (-not $outsideChanges.Count) { Test-That 'outside: nothing changed' { $true } }
+
   # ---------------------------------------------------------------------------
   # Summary
   # ---------------------------------------------------------------------------
@@ -320,5 +349,9 @@ try {
   }
   exit 0
 } finally {
-  $lock.Dispose()
+  try {
+    Restore-OutsideRegistry -Before $outsideBefore -InstallRoot $installRoots | ForEach-Object { Write-Host "Registry: $_" }
+  } finally {
+    $lock.Dispose()
+  }
 }
