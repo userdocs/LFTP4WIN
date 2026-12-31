@@ -12,15 +12,30 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`.
 
 ## Current state
 
-- **Item in hand:** none. Item 1 was finished on 2026-12-31.
+- **Item in hand:** item 2, a check that an older install still works. The owner started it on 2026-12-31.
+- **Phase:** 4, waiting for the owner to choose the approach. Nothing is built.
+- **Last completed:** item 1, on 2026-12-31.
 - **Models:** the owner said on 2026-12-31 that nothing runs on Fable. The session runs on Opus and writes the code, and subagents follow the routing table in `CLAUDE.md`.
-- **Next:** item 2, a check that an older install still works, when the owner says so.
+- **Next:** the owner chooses the approach at the end of phase 4.
 
 ## Decisions for the item in hand
 
 Keep here, in a few lines: the owner's answers from phase 3, the approach the owner chose in phase 4, and what the owner decided about the findings in phase 6. A session that is cleared in the middle of an item picks up from this.
 
-None: no item is in hand.
+- **Phase 3:** nothing was open. Design 8 settles what must hold. "On `master` today" is pinned: installer `acb97f07033fc08a404cd58c283f54fd322e9421`, skeleton `6138e2892d77f59042fbf4812b3f3425644d50bc`.
+- **Phase 4:** three proposals were put to the owner on 2026-12-31, beside plan task 2. All three run the old install's own updater and launchers, prove the update with a marker file, check effects and not exit codes, and give `tests/Test-Lock.ps1` a lock file of its own through a new `-LockPath`.
+  - Smallest change: `tests/Test-Compat.ps1` alone, about 60 lines repeated from the install test; one update.
+  - Shared code: everything the two tests have in common moves to `tests/Common.ps1`; one update.
+  - Most coverage (recommended): a small `tests/Common.ps1` with the lock, the packing and the checks; two updates and a renamed folder; every shipped file compared; in the workflows each test on a runner of its own.
+
+Measured on 2026-12-31 with a throwaway old install, for whoever builds it:
+
+- The old installer run with `< nul` exits 0 after 156 s. The old updater, fed `n` and `n` from a file, updates the skeleton from a `file:///cygdrive/...` zip in 15 s, once the one URL line in the installed `system/portable-init.sh` names it.
+- Copies of `LFTP4WIN-terminal.cmd` and `Double Click Me - WinSCP Startup.cmd`, with the line that opens the window replaced by `bash -li <script>`, run in 3 to 6 s with no window. Home, `getent`, `ssh -G`, `lftp`, the shell functions and the ssh-pageant socket are all right in them.
+- `portable-init.sh` and the updater report success whatever happened.
+- An update obeys the exclude list that is on disk before it, so a wrong new list shows only at the second update.
+- With a second real install among the gates, `Test-Lock.ps1` can lose the lock to it and fail.
+- `zizmor` 1.34.0 reports four findings in each `test-install.yml` as it is: `actions/checkout` pinned by tag, twice, and credentials kept, twice. Item 2 edits both files, so it fixes them.
 
 ## What item 1 left for later items
 
