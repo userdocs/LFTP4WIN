@@ -47,7 +47,7 @@ The owner set this on 2026-12-30. The work is the installer, how it unpacks the 
   - **Earlier proposal:** plan task 2.
   - **Known traps:** the old installer overwrites `setup\rootdir` and `setup\x86_64\rootdir`, so the test saves and restores both. `Restore-OutsideRegistry` in `tests/Outside.ps1` does that. A change under `.github/` needs the current `docs.github.com` page read first, then `tools/dev/check-actions.ps1`.
 
-- [ ] **3. The installer in current PowerShell**
+- [x] **3. The installer in current PowerShell**
   - **Goal:** the installer's work is done by PowerShell written to today's practice, in place of batch. It still installs unattended. A user can still start it by double-clicking, with no administrator rights. It keeps every feature it has today, except those the owner agrees are obsolete. Everything it downloads is checked before it is used or run.
   - **Already decided:** the owner asked for this on 2026-12-30, in these words: "i want the lftp4win installer script brought inline with powershell 2026, it need to remain able to install unattended and not lose any existing features, unless they are obselete, like x86 support. security is paramount." So 32-bit support goes. The owner also chose, on 2026-12-30, which PowerShell runs it: the one built into Windows. The code is written to today's practice and runs on Windows PowerShell 5.1 and on PowerShell 7, so a user installs nothing first. Nothing else is decided, and the design does not cover it. Phase 3 asks:
     - **What the user double-clicks.** Windows opens a `.ps1` in an editor and, by default, refuses to run scripts. So either a small `LFTP4WIN-installer.cmd` stays as the thing that starts PowerShell, or the way a user starts an install changes.
@@ -93,8 +93,8 @@ The owner set this on 2026-12-30. The work is the installer, how it unpacks the 
     - The updater in installs already in use writes no `fstab`: after a start from `Double Click Me` and a move of the folder, it would run with the stale root line (found by reading, 2026-12-31).
     - A root line that names the old place must be gone before any Cygwin program runs in a moved folder: with a stale line, `/etc` and `/tmp` are not found.
     - A path in the mount table needs `\040` for a space and UTF-8 for an accent. Written from `cmd`, it depends on the console's code page.
-    - Windows `curl` reads `%HOME%\.curlrc`, and the skeleton's `home\.curlrc` holds `--insecure`. In the installer, `HOME` is set after its downloads.
-    - With `PATH` holding only Cygwin's `bin`, a bare `timeout` in the updater runs Cygwin's.
+    - Windows `curl` reads `%HOME%\.curlrc`, and the skeleton's `home\.curlrc` holds `--insecure`. The installer uses no `curl`. The files it writes call Cygwin's with `-q`, which skips that file.
+    - With `PATH` holding only Cygwin's `bin`, a bare `timeout` runs Cygwin's. The updaters in use have one. The one written since item 3 names Windows' own by its full path.
     - `winscp_terminal.WinSCPextension.sh` and `winscp_terminal_quick.WinSCPextension.sh` run `"${SHELL}"`.
     - **The WinSCP layer:** one entry point, `system/scripts/lftpsync.cmd`, is in the layer, so making it call the start-up file needs the owner's yes in phase 3. No extension is edited. The environment the extensions get from WinSCP must hold what it holds today.
     - `ConEmu.xml` is left out of updates, so its own `HOME` and `PATH` lines stay as they are on installs in use.
@@ -123,7 +123,7 @@ The owner set this on 2026-12-30. The work is the installer, how it unpacks the 
   - **Done when:** every gate passes in both repositories, and the owner has the list for the manual check.
   - **Earlier proposal:** plan task 8.
 
-Not covered by milestone 1: installing straight into a folder with a space in its name. The test's own notes say to avoid it.
+Installing straight into a folder with a space in its name works since item 3, and the install test does it.
 
 ## Milestone 2: after isolation
 
@@ -151,7 +151,7 @@ Not in the order above, and no agent starts it. The owner said on 2026-12-30: "l
   - **Done when:** the install test fails on the skeleton as it is today, because it finds ConEmu; then `install` and `compat` pass, with checks that `system\applications\conemu` is not in a new install, that no shipped file names ConEmu, and that an older install still starts its terminal after it updates. `git grep -i conemu` in both branches finds only the agreed exceptions.
   - **Earlier proposal:** none.
   - **Known traps:**
-    - Counted on 2026-12-29: 187 of the skeleton's 610 tracked files are under `system/applications/conemu`, about 27 MB, and 34 other skeleton files name ConEmu. In the installer: the comment above `INSTALL_LFTP4WIN_CORE` and the `echo` lines of the terminal launcher in `LFTP4WIN-installer.cmd`, `README.md`, and the skeleton checks in `tests/Test-Install.ps1`, which expect `ConEmu64.exe` to be there.
+    - Counted on 2026-12-29: 187 of the skeleton's 610 tracked files are under `system/applications/conemu`, about 27 MB, and 34 other skeleton files name ConEmu. In the installer: the comment above `INSTALL_LFTP4WIN_CORE` and the text of the terminal launcher in `LFTP4WIN-installer.cmd`, its copy in `tests/golden`, `README.md`, and the skeleton checks in `tests/Test-Install.ps1`, which expect `ConEmu64.exe` to be there.
     - The scheduled task that `winscp_lftpsync_setup.WinSCPextension.sh` creates runs `system/scripts/lftpsync.cmd`, which starts ConEmu. A task made by an install in use keeps pointing at that file, so the file keeps its name and place.
     - Eleven WinSCP extensions have a `TERMINAL` option whose value is used in their `@command` line. In four it is a checkbox with only ConEmu as the other choice, so the option cannot simply go. `winscp_iperf3.WinSCPextension.sh` also has a branch of its own for ConEmu.
     - `system/scripts/functions.sh` clears sockets from `/tmp` when no `conemu-cyg-64` process is left. Without ConEmu that test is always true.
@@ -170,13 +170,17 @@ Found while reading the code on 2026-12-28. None is an item yet. Fold one into t
 - The package list is in two places and differs: the skeleton's `system/.core-update-requirements` has `gnupg2`, `unzip`, `libjansson-devel`, `libjansson4` and `libiconv`, which the installer's `CYGWIN_PACKAGES` lacks. Item 11 covers it.
 - The start-up block (`fstab`, `portable-init.sh`, `kageant`) is written by the installer and repeated in the skeleton's `Double Click Me - WinSCP Startup.cmd`. Item 5 covers it.
 - `system/.core-update-excludes` names every path under `LFTP4WIN-CORE-master/`, so it only fits the `master` zip.
-- `:download_with_vbs` uses `%INSTALL_ROOT%`, which is never set. Item 3 covers it.
-- The 32-bit branch goes: the owner called 32-bit support obsolete on 2026-12-30. Item 3 covers it.
-- `README.md` names a different mirror from the installer, and says the terminal is ConEmu when the default is mintty. The ConEmu part belongs to the item under "Set aside by the owner".
-- `tests/Test-Compat.ps1` tests the update of the skeleton with the updater of an old install. Two parts of the update path have no test: updating Cygwin itself, and the updater that today's installer writes.
+- `README.md` says the terminal is ConEmu when the default is mintty. That belongs to the item under "Set aside by the owner".
+- `tests/Test-Compat.ps1` tests the update of the skeleton with the updater of an old install. It does not update Cygwin itself. `tests/Test-Install.ps1` does, with the updater of the installer under test.
 - `home/.curlrc` holds `--insecure`. The owner decided on 2026-12-31, for item 3, to leave the file as it is: two notification functions that a WinSCP command calls read it. So these stay open: any other `curl` in an install checks no certificate, and the updater of an install made before item 3 downloads Cygwin's setup that way and runs it.
 - A file that is taken out of the skeleton or renamed stays in installs in use unless `system/.core-cleanup` removes it. No test notices a forgotten line there: `tests/Test-Compat.ps1` checks that what the skeleton has arrives, not that what it no longer has is gone.
+- The updater does not work in a folder with `!` or `)` in its name: it is batch with delayed expansion. It also says it succeeded when `portable-init.sh` could not download. Item 10 covers both.
+- The terminal launcher does not work in a folder with `&` in its name, and neither does the skeleton's `Double Click Me - WinSCP Startup.cmd`: both write `set NAME=%~dp0...` without quotes. The installer itself does work there. Design 2 leaves such names out.
+- With `TERMINAL` set to `wt`, the terminal launcher starts `wt` by its bare name, so a `wt.exe` beside the launcher would run in its place. Item 10 covers it.
+- `README.md` says the updater asks two questions and always updates the skeleton. It asks a third, "Skip downloading core files?", and yes is the default. Item 8 covers it.
+- An `apt-cyg` that an older install fetched, unchecked, stays as it is after a new install over it.
 - Found on 2026-12-29 by reading, not run: `system/.core-cleanup` removes `../docs`, `../README.md`, `../LICENSE.txt` and `../.gitattributes` relative to the working directory. Cygwin's `/etc/profile` changes to `$HOME` first, unless `CHERE_INVOKING` is set outside. With it set, those paths are beside wherever the launcher was started. `CHERE_INVOKING` is not in the design's list of outside variables. Item 5 covers it.
+- `system/.core-cleanup` deletes those four also when they are the user's own, at every start. Since item 3 the installer no longer unpacks them, so the four lines are needed only for updates: the updater, new or old, still unpacks them.
 
 ## The owner's steps
 

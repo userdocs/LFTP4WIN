@@ -32,11 +32,12 @@
 :: PowerShell. PowerShell takes this part for a comment and runs the rest. It works with the Windows PowerShell 5.1
 :: that is part of Windows, and with PowerShell 7 where 5.1 is gone.
 ::
-:: If started with "--debug" it shows every command it runs.
+:: If started with "--debug" as its first word it shows every command it runs.
 
 setlocal enableextensions disabledelayedexpansion
 set "LFTP4WIN_DEBUG="
-for %%a in (%*) do if /i "%%~a"=="--debug" set "LFTP4WIN_DEBUG=yes"
+:: Only the first word, and only inside quotes: the name of a file dropped on this one could be a command otherwise.
+if /i "%~1"=="--debug" set "LFTP4WIN_DEBUG=yes"
 
 :: ============================================================================================================
 :: CONFIG CUSTOMIZATION START
@@ -83,18 +84,20 @@ set "LFTP4WIN_POWERSHELL=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell
 if not exist "%LFTP4WIN_POWERSHELL%" set "LFTP4WIN_POWERSHELL=%ProgramFiles%\PowerShell\7\pwsh.exe"
 if not exist "%LFTP4WIN_POWERSHELL%" set "LFTP4WIN_POWERSHELL=%LOCALAPPDATA%\Microsoft\WindowsApps\pwsh.exe"
 
-:: One block, so that cmd has read all it needs before anything is installed.
+:: One block, so that cmd has read all it needs before anything is installed. No "call" in it: that would run a file
+:: named set.cmd or exit.cmd in this folder in place of the command.
 :: Set LFTP4WIN_UNATTENDED in the environment to skip the closing pause, for automated runs with no console.
+setlocal enabledelayedexpansion
 (
-  if exist "%LFTP4WIN_POWERSHELL%" (
-    "%LFTP4WIN_POWERSHELL%" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create([IO.File]::ReadAllText($env:LFTP4WIN_SELF)))"
+  if exist "!LFTP4WIN_POWERSHELL!" (
+    "!LFTP4WIN_POWERSHELL!" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create([IO.File]::ReadAllText($env:LFTP4WIN_SELF)))"
   ) else (
     echo PowerShell was not found. Install PowerShell 7 from https://aka.ms/powershell and start this file again.
-    "%SystemRoot%\System32\cmd.exe" /d /c exit 1
+    "!SystemRoot!\System32\cmd.exe" /d /c exit 1
   )
-  call set "LFTP4WIN_EXIT=%%errorlevel%%"
-  if not defined LFTP4WIN_UNATTENDED "%SystemRoot%\System32\timeout.exe" /T 60
-  call exit /b %%LFTP4WIN_EXIT%%
+  set "LFTP4WIN_EXIT=!errorlevel!"
+  if not defined LFTP4WIN_UNATTENDED "!SystemRoot!\System32\timeout.exe" /T 60
+  exit /b !LFTP4WIN_EXIT!
 )
 #>
 
@@ -304,7 +307,7 @@ function Assert-CoreArchive {
   }
   $null = Get-CoreFolder -Name $entries.FullName
   foreach ($entry in $entries) {
-    # The kind of file as Unix has it: 0xA is a link.
+    # The kind of file as Unix has it: 0xA is a link. .NET before 4.7.2 cannot tell, but Expand-Core looks again.
     if ((($entry.ExternalAttributes -shr 28) -band 0xF) -eq 0xA) { throw "The skeleton has a link in it: $($entry.FullName)" }
   }
 }
@@ -323,6 +326,7 @@ function Get-CoreArchive {
   }
   $archive
 }
+
 # Runs a program and waits for it. With -PassOutput, gives what it wrote.
 function Invoke-Program {
   param([string]$FilePath, [string[]]$Argument, [switch]$PassOutput)
@@ -339,7 +343,11 @@ function Invoke-Program {
   $process = [Diagnostics.Process]::Start($start)
   if ($PassOutput) { $process.StandardOutput.ReadToEnd() }
   $process.WaitForExit()
-  if ($process.ExitCode -ne 0) { throw "$(Split-Path $FilePath -Leaf) failed with exit code $($process.ExitCode)." }
+  if ($process.ExitCode -ne 0) {
+    $failure = New-Object Exception "$(Split-Path $FilePath -Leaf) failed with exit code $($process.ExitCode)."
+    $failure.Data['ExitCode'] = $process.ExitCode
+    throw $failure
+  }
 }
 
 function Write-TextFile {
@@ -364,7 +372,7 @@ function Install-Cygwin {
     '--quiet-mode'
     '--packages', $env:CYGWIN_PACKAGES
   )
-  if ($env:CYGWIN_PACKET_MANAGER -eq 'yes') { $argument += '--package-manager' }
+  if ($env:CYGWIN_PACKET_MANAGER -in 'yes', '--package-manager') { $argument += '--package-manager' }
   if ($env:PROXY_HOST) { $argument += '--proxy', "${env:PROXY_HOST}:$env:PROXY_PORT" }
   Invoke-Program -FilePath $Setup.Name -Argument $argument
 }
@@ -606,7 +614,7 @@ REM =====================================================
         echo Download attempt !retry_count! failed for !description!
         if !retry_count! lss %MAX_RETRIES% (
             echo Retrying in 2 seconds...
-            timeout /t 2 /nobreak >nul
+            "%SystemRoot%\System32\timeout.exe" /t 2 /nobreak >nul
         )
         goto :retry_download
     )
@@ -620,6 +628,12 @@ REM PowerShell does the check, with the script at the end of this file.
     set "LFTP4WIN_POWERSHELL=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
     if not exist "%LFTP4WIN_POWERSHELL%" set "LFTP4WIN_POWERSHELL=%ProgramFiles%\PowerShell\7\pwsh.exe"
     if not exist "%LFTP4WIN_POWERSHELL%" set "LFTP4WIN_POWERSHELL=%LOCALAPPDATA%\Microsoft\WindowsApps\pwsh.exe"
+    if not exist "%LFTP4WIN_POWERSHELL%" (
+        del /q "%LFTP4WIN_SETUP%" "%LFTP4WIN_SETUP%.sig" 2>nul
+        echo Error: PowerShell was not found, so the signature of Cygwin Setup could not be checked and it was not run.
+        echo Install PowerShell 7 from https://aka.ms/powershell and start this file again.
+        exit /b 1
+    )
 
     "%LFTP4WIN_POWERSHELL%" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create(([IO.File]::ReadAllText($env:LFTP4WIN_UPDATER) -split '# POWERSHELL PART\r?\n')[-1]))" || (
         del /q "%LFTP4WIN_SETUP%" "%LFTP4WIN_SETUP%.sig" 2>nul
@@ -816,9 +830,9 @@ function Install-Lftp4win {
   $root = Join-Path $base 'system'
   $temp = Join-Path $root 'tmp'
 
-  # A space at the end of a settings line is easy to leave and hard to see.
+  # A space at the end of a settings line is easy to leave and hard to see. Quotes are not part of a value either.
   foreach ($name in 'PROXY_HOST', 'PROXY_PORT', 'LFTP4WIN_USERNAME', 'CYGWIN_PACKET_MANAGER', 'CYGWIN_PACKAGES', 'INSTALL_LFTP4WIN_CORE', 'LFTP4WIN_CORE_URL', 'CYGWIN_MIRROR', 'DELETE_CYGWIN_PACKAGE_CACHE') {
-    [Environment]::SetEnvironmentVariable($name, "$([Environment]::GetEnvironmentVariable($name))".Trim())
+    [Environment]::SetEnvironmentVariable($name, "$([Environment]::GetEnvironmentVariable($name))".Trim(" `t`""))
   }
   $core = $env:INSTALL_LFTP4WIN_CORE -eq 'yes'
 
@@ -874,7 +888,10 @@ try {
   Install-Lftp4win
   exit 0
 } catch {
-  Write-Host "`n$($_.Exception.GetBaseException().Message)"
+  $failure = $_.Exception.GetBaseException()
+  Write-Host "`n$($failure.Message)"
   Write-Title 'Installing [LFTP4WIN Portable] FAILED!'
+  # That of the program that failed, when it was one.
+  if ($failure.Data['ExitCode']) { exit $failure.Data['ExitCode'] }
   exit 1
 }

@@ -1,11 +1,12 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-  What the tests that make a real install must do in the same way.
+  What the tests of the installer must do in the same way.
 
 .DESCRIPTION
   Dot-source this file, with a title for the results. Test-Install.ps1 and
-  Test-Compat.ps1 use it.
+  Test-Compat.ps1, which make real installs, use it, and so do Test-Features.ps1
+  and Test-Download.ps1, which do not.
 
 .PARAMETER TestTitle
   The name the results are shown under on GitHub.

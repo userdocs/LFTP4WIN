@@ -186,7 +186,7 @@ REM =====================================================
         echo Download attempt !retry_count! failed for !description!
         if !retry_count! lss %MAX_RETRIES% (
             echo Retrying in 2 seconds...
-            timeout /t 2 /nobreak >nul
+            "%SystemRoot%\System32\timeout.exe" /t 2 /nobreak >nul
         )
         goto :retry_download
     )
@@ -200,6 +200,12 @@ REM PowerShell does the check, with the script at the end of this file.
     set "LFTP4WIN_POWERSHELL=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
     if not exist "%LFTP4WIN_POWERSHELL%" set "LFTP4WIN_POWERSHELL=%ProgramFiles%\PowerShell\7\pwsh.exe"
     if not exist "%LFTP4WIN_POWERSHELL%" set "LFTP4WIN_POWERSHELL=%LOCALAPPDATA%\Microsoft\WindowsApps\pwsh.exe"
+    if not exist "%LFTP4WIN_POWERSHELL%" (
+        del /q "%LFTP4WIN_SETUP%" "%LFTP4WIN_SETUP%.sig" 2>nul
+        echo Error: PowerShell was not found, so the signature of Cygwin Setup could not be checked and it was not run.
+        echo Install PowerShell 7 from https://aka.ms/powershell and start this file again.
+        exit /b 1
+    )
 
     "%LFTP4WIN_POWERSHELL%" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create(([IO.File]::ReadAllText($env:LFTP4WIN_UPDATER) -split '# POWERSHELL PART\r?\n')[-1]))" || (
         del /q "%LFTP4WIN_SETUP%" "%LFTP4WIN_SETUP%.sig" 2>nul

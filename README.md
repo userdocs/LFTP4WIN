@@ -126,3 +126,5 @@ The installer reads two optional environment variables for this:
 `LFTP4WIN_CORE_URL` - The `LFTP4WIN-CORE` zip archive to install instead of `master`.
 
 `LFTP4WIN_UNATTENDED` - Set to anything to skip the pause at the end.
+
+Start it with `--debug` as the first word after its name to see every command it runs. When Cygwin's setup fails, the installer ends with the exit code of that.

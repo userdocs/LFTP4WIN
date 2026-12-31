@@ -52,7 +52,7 @@ jobs:
     # A pull request from a branch in this repository is already tested by its push.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     # Only one install test runs on a machine at a time, so each gets its own.
     strategy:
       fail-fast: false

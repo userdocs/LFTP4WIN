@@ -34,6 +34,13 @@ $installerText = $latin1.GetString([IO.File]::ReadAllBytes((Resolve-Path -Litera
 $isPowerShell = $installerText.StartsWith('<# :')
 $golden = Join-Path $PSScriptRoot 'golden'
 
+# Without the one function that is replaced below, every case here would make a real install.
+if ($isPowerShell) {
+  if ([regex]::Matches($installerText, '(?m)^function Get-CygwinSetup \{').Count -ne 1) { throw 'The installer has no Get-CygwinSetup, so a real install would be made.' }
+} elseif (-not $installerText.Contains('where /q curl')) {
+  throw 'This is neither the installer nor the one from before PowerShell.'
+}
+
 $work = New-InstallFolder -Path (Join-Path ([IO.Path]::GetTempPath()) ('lftp4win-features-' + [Guid]::NewGuid().ToString('N').Substring(0, 8)))
 $tools = Join-Path $work 'tools'
 $standIn = Join-Path $tools 'curl.exe'
@@ -63,6 +70,13 @@ static class StandIn {
     if (name.StartsWith("setup")) {
       string code = Environment.GetEnvironmentVariable("STANDIN_EXIT");
       if (!string.IsNullOrEmpty(code)) return int.Parse(code);
+      // Whether the files that were checked can still be changed now. A running program can be renamed, not written to.
+      string held = "yes";
+      try { File.Move(self, self + ".moved"); File.Move(self + ".moved", self); held = "no"; } catch (IOException) { }
+      string zip = Path.Combine(Path.GetDirectoryName(self), "lftp4win_core.zip");
+      if (!File.Exists(zip)) held = "no zip";
+      else try { using (File.Open(zip, FileMode.Open, FileAccess.Write, FileShare.ReadWrite)) held = "no"; } catch (IOException) { }
+      File.AppendAllText(log, "held\t" + held + "\n");
       string root = After(args, "--root");
       string bin = Path.Combine(root, "bin");
       Directory.CreateDirectory(bin);
@@ -80,6 +94,7 @@ static class StandIn {
 
     switch (name) {
       case "curl":
+        if (Environment.GetEnvironmentVariable("STANDIN_OFFLINE") == "yes") return 7;
         string url = args.First(a => a.Contains("://"));
         string target = After(args, "-o");
         if (url.Contains("setup-x86_64")) File.Copy(self, target, true);
@@ -141,6 +156,28 @@ function New-Program {
     $env:PSModulePath = $saved
   }
   if (-not (Test-Path -LiteralPath $Path)) { throw "Could not make $Path" }
+}
+
+# Puts programs or batch files into a folder that leave planted-ran.txt when they
+# are run. A virus scanner can refuse a program that was only just written, and a
+# check would then pass for nothing, so each must run once first.
+function Add-Planted {
+  param([string]$Dir, [string[]]$Program = @(), [string[]]$Batch = @())
+  $files = @(
+    foreach ($name in $Program) { Copy-Item -LiteralPath $planted -Destination "$Dir\$name.exe"; "$Dir\$name.exe" }
+    foreach ($name in $Batch) { [IO.File]::WriteAllText("$Dir\$name.cmd", "@>`"%~dp0planted-ran.txt`" type nul`r`n"); "$Dir\$name.cmd" }
+  )
+  foreach ($file in $files) {
+    for ($try = 1; -not (Test-Path -LiteralPath "$Dir\planted-ran.txt"); $try++) {
+      if ($try -gt 60) { throw "This PC does not run $file, so nothing can be shown with it." }
+      if ($try -gt 1) { Start-Sleep -Milliseconds 500 }
+      # Not with &, which puts quotes of its own around this.
+      $start = [Diagnostics.ProcessStartInfo]::new($env:ComSpec, "/d /s /c `"`"$file`" < nul > nul 2>&1`"")
+      $start.UseShellExecute = $false
+      [Diagnostics.Process]::Start($start).WaitForExit()
+    }
+    Remove-Item -LiteralPath "$Dir\planted-ran.txt"
+  }
 }
 
 # Makes a zip of the names and texts given. A name that starts with "link:" is a
@@ -212,13 +249,13 @@ function New-Case {
   $dir
 }
 
-# Runs the installer in the folder and gives what came of it.
-function Invoke-Case {
+# Starts the installer in the folder.
+function Start-Case {
   param([string]$Dir, [string]$CoreUrl, [string]$Argument, [hashtable]$Environment = @{}, [string]$From = $Dir, [string]$File = 'LFTP4WIN-installer.cmd', [string]$InputFile = 'nul')
   $log = "$Dir.log"
   Remove-Item -LiteralPath $log -ErrorAction SilentlyContinue
   $set = @{
-    LFTP4WIN_UNATTENDED = '1'; LFTP4WIN_CORE_URL = $CoreUrl; STANDIN = $standIn; STANDIN_LOG = $log; STANDIN_EXIT = $null
+    LFTP4WIN_UNATTENDED = '1'; LFTP4WIN_CORE_URL = $CoreUrl; STANDIN = $standIn; STANDIN_LOG = $log; STANDIN_EXIT = $null; STANDIN_OFFLINE = $null
     NoDefaultCurrentDirectoryInExePath = $null; LFTP4WIN_DEBUG = $null
     PATH = "$tools;$env:SystemRoot\System32;$env:SystemRoot"
   }
@@ -232,18 +269,26 @@ function Invoke-Case {
   foreach ($name in $set.Keys) {
     if ($null -eq $set[$name]) { $null = $start.Environment.Remove($name) } else { $start.Environment[$name] = $set[$name] }
   }
-  $clock = [Diagnostics.Stopwatch]::StartNew()
   $process = [Diagnostics.Process]::Start($start)
   $reading = $process.StandardOutput.ReadToEndAsync()
+  [pscustomobject]@{ Process = $process; Reading = $reading; Dir = $Dir; Log = $log }
+}
+
+# Waits for it and gives what came of it.
+function Complete-Case {
+  param($Case)
+  $process = $Case.Process
   $ended = $process.WaitForExit(120000)
   if (-not $ended) { $process.Kill($true) }
-  $calls = @(if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log })
+  $calls = @(if (Test-Path -LiteralPath $Case.Log) { Get-Content -LiteralPath $Case.Log })
   $setup = @($calls | Where-Object { $_ -like 'setup*' })
   [pscustomobject]@{
-    Dir = $Dir; Exit = if ($ended) { $process.ExitCode }; Text = $reading.Result; Seconds = $clock.Elapsed.TotalSeconds
+    Dir = $Case.Dir; Exit = if ($ended) { $process.ExitCode }; Text = $Case.Reading.Result
     Calls = $calls; Setup = @(if ($setup) { $setup[0].Split("`t") | Select-Object -Skip 1 })
   }
 }
+
+function Invoke-Case { Complete-Case (Start-Case @args) }
 
 # The word after a name in what Cygwin's setup was given.
 function Get-SetupValue {
@@ -337,7 +382,10 @@ try {
   Write-Host '== When it fails, and how it is started'
   $dir = New-Case -Folder 'failing'
   $run = Invoke-Case -Dir $dir -CoreUrl $skeleton -Environment @{ STANDIN_EXIT = '3' }
-  Test-That 'failing: a setup that fails gives an exit code that is not 0' { $null -ne $run.Exit -and $run.Exit -ne 0 }
+  Test-That 'failing: gives the exit code of the setup that failed' { $run.Exit -eq 3 }
+  # A large one, as Windows gives when a program cannot start, and through PowerShell 7.
+  $large = Invoke-Case -Dir (New-Case -Folder 'failing-7' -NoWindowsPowerShell) -CoreUrl $skeleton -Environment @{ STANDIN_EXIT = '-1073741515' }
+  Test-That 'failing: gives a negative exit code too, with PowerShell 7' { $large.Exit -eq -1073741515 }
   Test-That 'failing: says so' { $run.Text -match 'Installing \[LFTP4WIN Portable\] FAILED' }
   Test-That 'failing: goes no further' { -not (Test-Path -LiteralPath "$dir\LFTP4WIN-updater.cmd") }
 
@@ -374,6 +422,15 @@ try {
       }
       Test-Golden -When "$shell, odd folder name" -Dir $dir
     }
+    $dir = New-Case -Folder 'quotes' -Setting @{
+      LFTP4WIN_USERNAME = '"seedbox"'; CYGWIN_PACKAGES = '"curl,lftp,nano"'; CYGWIN_MIRROR = '"https://mirror.invalid/cygwin/"'; CYGWIN_PACKET_MANAGER = '--package-manager'
+    }
+    $run = Invoke-Case -Dir $dir -CoreUrl $skeleton
+    Test-That 'quotes around a setting are not part of it' {
+      $run.Exit -eq 0 -and (Get-SetupValue $run '--packages') -ceq 'curl,lftp,nano' -and (Get-SetupValue $run '--site') -ceq 'https://mirror.invalid/cygwin/' -and
+      (Get-Content -LiteralPath "$dir\system\etc\passwd" -Raw) -clike 'seedbox:*'
+    }
+    Test-That 'the switch itself opens the package manager too' { $run.Setup -ccontains '--package-manager' }
     $dir = New-Case -Folder 'spaces' -Setting @{ LFTP4WIN_USERNAME = 'seed box  '; INSTALL_LFTP4WIN_CORE = 'yes ' }
     $run = Invoke-Case -Dir $dir -CoreUrl $skeleton
     Test-That 'a space at the end of a settings line does no harm' {
@@ -387,15 +444,26 @@ try {
     # -----------------------------------------------------------------------
     Write-Host ''
     Write-Host '== Programs lying beside the installer'
-    $dir = New-Case -Folder 'planted'
     $planted = Join-Path $work 'planted.exe'
     New-Program -Source $plantedSource -Path $planted
-    foreach ($name in 'powershell', 'pwsh', 'cmd', 'curl', 'tar', 'bsdtar', 'timeout', 'mkgroup', 'mkpasswd', 'cygpath', 'ln', 'setup-x86_64') {
-      Copy-Item -LiteralPath $planted -Destination "$dir\$name.exe"
+    $names = 'powershell', 'pwsh', 'cmd', 'curl', 'tar', 'bsdtar', 'timeout', 'mkgroup', 'mkpasswd', 'cygpath', 'ln', 'setup-x86_64'
+    # Apart, because cmd takes the program when both kinds are there. call looks
+    # for a batch file with the name of a command before it takes the command.
+    foreach ($kind in 'program', 'batch file') {
+      $dir = New-Case -Folder "planted $kind"
+      if ($kind -eq 'program') { Add-Planted -Dir $dir -Program $names } else { Add-Planted -Dir $dir -Batch ($names + 'set', 'exit', 'if', 'echo') }
+      $run = Invoke-Case -Dir $dir -CoreUrl $skeleton -Environment @{ LFTP4WIN_UNATTENDED = $null }
+      Test-That "planted ${kind}: installs" { $run.Exit -eq 0 }
+      Test-That "planted ${kind}: runs none of them" { -not (Test-Path -LiteralPath "$dir\planted-ran.txt") }
     }
-    $run = Invoke-Case -Dir $dir -CoreUrl $skeleton -Environment @{ LFTP4WIN_UNATTENDED = $null }
-    Test-That 'planted: installs' { $run.Exit -eq 0 }
-    Test-That 'planted: runs none of them' { -not (Test-Path -LiteralPath "$dir\planted-ran.txt") }
+    Test-That 'setup and the skeleton are held from their check on' { $run.Calls -ccontains "held`tyes" }
+    # What cmd gets when a file with this name is dropped on the installer.
+    $null = Invoke-Case -Dir $dir -CoreUrl $skeleton -Argument 'x)do,curl,.txt'
+    Test-That 'a dropped file with a name like a command is not run' { -not (Test-Path -LiteralPath "$dir\planted-ran.txt") }
+    $noShell = @{ ProgramFiles = "$work\none"; LOCALAPPDATA = "$work\none" }
+    $dir = New-Case -Folder 'no-shell' -NoWindowsPowerShell
+    $run = Invoke-Case -Dir $dir -CoreUrl $skeleton -Environment $noShell
+    Test-That 'without any PowerShell: says so and fails' { $run.Exit -eq 1 -and $run.Text -match 'PowerShell was not found' -and -not $run.Setup }
 
     # -----------------------------------------------------------------------
     Write-Host ''
@@ -409,6 +477,17 @@ try {
     $fetched = @($run.Calls | Where-Object { $_ -like 'curl*' })
     Test-That 'updater: does not run a setup program that Cygwin did not sign' { $run.Exit -eq 1 -and $fetched -and -not $run.Setup }
     Test-That 'updater: says why, and deletes it' { $run.Text -match 'not signed' -and -not (Get-ChildItem -LiteralPath "$dir\system\tmp" -Filter 'setup*') }
+    Test-That 'updater: does not say so when it could not look' {
+      $file = "$dir\LFTP4WIN-updater.cmd"
+      Copy-Replaced -Source $file -Destination "$dir\no-shell.cmd" -Old 'v1.0\powershell.exe' -New 'v1.0\gone.exe'
+      $blind = Invoke-Case -Dir $dir -File 'no-shell.cmd' -InputFile $answers -Environment @{ ProgramFiles = "$work\none"; LOCALAPPDATA = "$work\none" }
+      $blind.Exit -eq 1 -and $blind.Text -match 'PowerShell was not found' -and $blind.Text -notmatch 'not signed' -and -not $blind.Setup
+    }
+    Add-Planted -Dir $dir -Batch 'timeout', 'curl'
+    $offline = Invoke-Case -Dir $dir -File 'LFTP4WIN-updater.cmd' -InputFile $answers -Environment @{ STANDIN_OFFLINE = 'yes' }
+    Test-That 'updater: runs no program that lies beside it when a download fails' {
+      $offline.Exit -eq 1 -and $offline.Text -match 'attempt 3/3' -and -not (Test-Path -LiteralPath "$dir\planted-ran.txt")
+    }
     Test-That 'updater: curl skips the user''s settings, and takes HTTPS and no error page' {
       $fetched -and -not ($fetched -notlike "curl`t-q`t*") -and -not ($fetched -notlike "*`t--proto`t=https`t*") -and -not ($fetched -cnotmatch "`t-f\w*`t")
     }
@@ -416,6 +495,7 @@ try {
     # -----------------------------------------------------------------------
     Write-Host ''
     Write-Host '== What is the user''s'
+    # By the installer. The skeleton's system/.core-cleanup still deletes these at the first start.
     $dir = New-Case -Folder 'mine'
     New-Item -ItemType Directory -Path "$dir\docs", "$dir\system", "$work\kept" -Force | Out-Null
     foreach ($file in "$dir\README.md", "$dir\LICENSE.txt", "$dir\docs\mine.txt", "$work\kept\mine.txt") { Set-Content -LiteralPath $file -Value 'mine' }
@@ -457,10 +537,14 @@ try {
     [IO.File]::WriteAllBytes($bad['two names for one file'], $bytes)
 
     $number = 0
+    $started = [ordered]@{}
     foreach ($name in $bad.Keys) {
       $number++
-      $dir = New-Case -Folder "bad\$number"
-      $run = Invoke-Case -Dir $dir -CoreUrl ([Uri]$bad[$name]).AbsoluteUri
+      $started[$name] = Start-Case -Dir (New-Case -Folder "bad\$number") -CoreUrl ([Uri]$bad[$name]).AbsoluteUri
+    }
+    foreach ($name in $bad.Keys) {
+      $run = Complete-Case $started[$name]
+      $dir = $run.Dir
       if ($name -eq 'two names for one file') {
         # Which of the two is used is for the program that unpacks it. Neither may leave the folder.
         Test-That "bad zip, ${name}: nothing leaves the folder" { -not (Get-ChildItem -LiteralPath $work -Filter 'evil.txt' -Recurse | Where-Object { $_.FullName -notlike "$dir\aa\*" }) }

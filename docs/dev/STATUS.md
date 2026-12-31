@@ -4,7 +4,7 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`.
 
 - **Nothing starts until the owner says so.** The owner said this on 2026-12-29. It covers starting a backlog item, and going from one phase of an item to the next where that phase waits for the owner.
 - **Workflow:** the `feature-dev` plugin, one backlog item at a time. The owner chose it on 2026-12-29 in place of the superpowers workflow, which is archived in `docs/dev/archive/superpowers/`.
-- **Backlog:** `docs/dev/BACKLOG.md`: twelve items in two milestones. Items 1 and 2 are done. The owner asked on 2026-12-30 for the installer to be brought in line with current PowerShell, unattended as now, with no feature lost except obsolete ones such as 32-bit, and with security first: that is item 3, and the items after it moved up by one. Taking ConEmu out is not one of them: the owner asked for it on 2026-12-29 and set it aside on 2026-12-30, to handle later. What was found about it is kept under "Set aside by the owner" in the backlog, and no agent starts it.
+- **Backlog:** `docs/dev/BACKLOG.md`: twelve items in two milestones. Items 1 to 3 are done. The owner asked on 2026-12-30 for the installer to be brought in line with current PowerShell, unattended as now, with no feature lost except obsolete ones such as 32-bit, and with security first: that is item 3, and the items after it moved up by one. Taking ConEmu out is not one of them: the owner asked for it on 2026-12-29 and set it aside on 2026-12-30, to handle later. What was found about it is kept under "Set aside by the owner" in the backlog, and no agent starts it.
 - **Scope, set by the owner on 2026-12-30:** the installer, how it unpacks the skeleton, and the Cygwin environment an install ends with. The WinSCP custom commands and the scripts they run are not changed and must keep working. The rule is in both `AGENTS.md` files and at the top of the backlog.
 - **Active branch:** `modernise` in both repositories, local only. Neither is pushed: `pre-push` refuses until the owner runs `git config userdocs.allowPush true` in each.
 - **Focus, agreed with the owner on 2026-12-28:** keep the Cygwin install to its own folder, in Cygwin's own way where there is one.
@@ -12,15 +12,12 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`.
 
 ## Current state
 
-- **Item in hand:** item 3, the installer in current PowerShell. The owner started it on 2026-12-31.
-- **Phase:** 6. Built and reviewed on 2026-12-31. The owner decides what happens to the findings.
-- **Last completed:** item 2, on 2026-12-31. The owner had every finding of its review fixed.
+- **Item in hand:** none.
+- **Last completed:** item 3, the installer in current PowerShell, on 2026-12-31. The owner had every finding of its review fixed.
 - **Models:** the owner said on 2026-12-31 that nothing runs on Fable. The session runs on Opus and writes the code, and subagents follow the routing table in `CLAUDE.md`.
-- **Next:** the owner decides about the findings of phase 6, below.
+- **Next:** item 4, the user inside Cygwin is the Windows account. It waits for the owner's word.
 
-## Decisions for the item in hand
-
-Keep here, in a few lines: the owner's answers from phase 3, the approach the owner chose in phase 4, and what the owner decided about the findings in phase 6. A session that is cleared in the middle of an item picks up from this.
+## Item 3: decisions, and what it left for later items
 
 - **Phase 3, decided by the owner on 2026-12-31:**
   - **Form:** one file, `LFTP4WIN-installer.cmd`, that is batch and PowerShell at once. The settings stay editable at its top.
@@ -45,24 +42,13 @@ Keep here, in a few lines: the owner's answers from phase 3, the approach the ow
   - The updater checks Cygwin's key with the installer's own function, copied to its end and run by PowerShell. No `gpgv`: a user can leave that package out.
   - `README.md`, `LICENSE.txt`, `docs` and `.gitattributes` are left out when unpacking, not deleted afterwards.
   - `tests/Test-Features.ps1` is the test with the stand-in, `tests/Test-Download.ps1` the one with bad downloads. An early version of the first reached the real `curl` with today's installer and began a real install beside another. It was stopped, and its one registry value removed.
-- **Phase 6, findings of three reviewers on 2026-12-31.** Nothing critical. **Tried** means the main session ran it. None is fixed yet.
-  - Code:
-    1. **Tried:** a file named `x)do,mark,.txt`, dropped on the installer, runs `mark`: the line that looks for `--debug` puts the arguments into cmd's own syntax. The old installer has it too. Fix: look at `"%~1"` only.
-    2. **Tried:** `call set` and `call exit` run a `set.cmd` or `exit.cmd` that lies beside the installer. New in this item. Fix: delayed expansion in place of `call`.
-    3. The updater runs `timeout` by its bare name when it tries a download again. Older than this item.
-    4. Quotes around a settings value worked before and now become part of it. `CYGWIN_PACKET_MANAGER=--package-manager` also worked and is now ignored.
-    5. The exit code of a failing Cygwin setup is now always 1. It was setup's own.
-    6. On .NET older than 4.7.2 the first look at the zip cannot see links. The second look, before unpacking, does.
-    7. The updater says "not signed" also when it finds no PowerShell.
-  - Tests that can pass for the wrong reason:
-    8. `Test-Download`: a server that is down counts as refused.
-    9. `Test-Install`: the check for a skeleton that is not there also matches the message about `apt-cyg`; the check that the updater unpacked looks at a file that is touched anyway; the updater part ends the test without a report when `bash` is missing.
-    10. `Test-Features`: if `Get-CygwinSetup` is ever renamed, it would make real installs. It must refuse to start. Nothing shows that setup and the zip are still held while setup runs.
-    11. After the updater part, a kept install holds GitHub's skeleton and installer, not the ones tested.
-  - Documents: six lines in the backlog that this item made wrong, two comments, and the time limit of the workflow.
-  - Not this item: `system/.core-cleanup` of the skeleton deletes `README.md`, `LICENSE.txt` and `docs` in the install folder at every start, the user's own too.
-  - For the owner: certificates are not checked for having been revoked. Doing so stops installs where the revocation server cannot be reached.
-- All three proposed the Windows signature for Cygwin's setup. Cygwin's own key is better: it is the project's and not a person's, and it was there before.
+- **Phase 6, decided by the owner on 2026-12-31:** every finding is fixed, and certificates are still not checked for having been revoked, because that stops installs where the revocation server cannot be reached. Two reviews of the fixes followed, and what they found is fixed too. What came of it:
+  - The installer looks for `--debug` in its first word only, and its batch part has no `call` before a command: a file dropped on it, or a `set.cmd` beside it, could be run.
+  - The exit code of a program that fails, such as Cygwin's setup, is the installer's own.
+  - Quotes around a setting are taken off. Switches written after the package list or the mirror, which the old installer passed on by accident, are not brought back.
+  - This PC refuses for some seconds to run a program that was only just written, and a check that such a program did not run then passes for nothing. `Add-Planted` in `tests/Test-Features.ps1` runs each once first.
+  - Two things were not tried with a real install, because the owner stopped the installs on 2026-12-31: `Test-Install.ps1` with an installer that stops half way, which must still end with a report, and with `-CoreUrl`. The gates use neither.
+  - For the owner: the routing table in `CLAUDE.md` still names "the `echo` lines that write the generated files". They are now the text in the `Get-...Text` functions.- All three proposed the Windows signature for Cygwin's setup. Cygwin's own key is better: it is the project's and not a person's, and it was there before.
 - **Tried for the design:** asked for TLS 1.2 or newer, both PowerShells refuse the TLS 1.1 address. 5.1 follows a redirect from HTTPS to HTTP and 7 refuses it, so the installer has to look at every step. A file held open for reading only cannot be swapped and still runs. `[IO.Directory]::Delete` on a link removes the link and not what it points to. Cygwin's setup takes `--proxy host:port`.
 
 Found in phase 2, on 2026-12-31. **Tried** means it was run, the rest was read.
@@ -115,8 +101,7 @@ Found in phase 2, on 2026-12-31. **Tried** means it was run, the rest was read.
 
 ## Latest verification
 
-- 2026-12-31, item 3 as built, before the findings of its review are dealt with, each repository on its own. Here: `install` (59 of 59), `compat` (72 of 72), `features` (93 of 93), `download` (33 of 33 in each PowerShell), `lock`, `outside` and `actions` pass. Skeleton: `install`, `compat` and `actions` pass with the same counts. A real install with Windows PowerShell made unavailable passes 59 of 59 on PowerShell 7.7.1. With each of 18 protections taken out in turn, a test fails. `zizmor` 1.34.0, the newest, finds nothing. The workflow has not run on GitHub.
-- 2026-12-31, item 2 as finished, each repository on its own. Here: `install` (52 of 52), `compat` (72 of 72), `lock`, `outside` and `actions` pass. Skeleton: `install`, `compat` and `actions` pass, with the same counts. On clones of the skeleton with breaks in them, under Windows PowerShell, each break makes its own checks fail and no others, a lost `PATH` and an exclude list that names too much among them. `zizmor` 1.34.0 finds nothing in either workflow. The workflows have not run on GitHub.
+- 2026-12-31, item 3 as finished, each repository on its own. Here: `install` (60 of 60), `compat` (72 of 72), `features` (103 of 103), `download` (34 of 34 in each PowerShell), `lock`, `outside` and `actions` pass. Skeleton: `install`, `compat` and `actions` pass with the same counts. Each new check for a fault in the code failed before its fix. Before the review, a real install with Windows PowerShell made unavailable passed 59 of 59 on PowerShell 7.7.1, and with each of 18 protections taken out in turn a test failed. `zizmor` 1.34.0 finds nothing in either workflow, run offline. The workflows have not run on GitHub.- 2026-12-31, item 2 as finished, each repository on its own. Here: `install` (52 of 52), `compat` (72 of 72), `lock`, `outside` and `actions` pass. Skeleton: `install`, `compat` and `actions` pass, with the same counts. On clones of the skeleton with breaks in them, under Windows PowerShell, each break makes its own checks fail and no others, a lost `PATH` and an exclude list that names too much among them. `zizmor` 1.34.0 finds nothing in either workflow. The workflows have not run on GitHub.
 - 2026-12-31, item 1, each repository on its own. Before the option was added, `install` failed on `setup\rootdir`, `setup\x86_64\rootdir` and the updater check, and on nothing else. As finished, here: `install` (52 of 52), `lock`, `outside` and `actions` pass. Skeleton: `install` (52 of 52) and `actions` pass. An install through a junction also passes 52 of 52. The generated updater was read, not run.
 - 2026-12-29, after the move to feature-dev: `actions` passes in both repositories. `install` and `lock` were not run again: no installer file, test or shipped skeleton file changed. `git archive` of the skeleton holds nothing under `docs/dev`.
 - 2026-12-28, on the files of the tooling commit, each repository run on its own. Here: `install` (49 of 49 checks), `lock` and `actions` pass. Skeleton: `install` (49 of 49) and `actions` pass.

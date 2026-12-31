@@ -11,7 +11,7 @@
   for the setup program.
 
   The installer runs in Windows PowerShell and in PowerShell 7, so this script
-  starts itself again in Windows PowerShell when PowerShell 7 runs it.
+  runs itself in Windows PowerShell as well, at the same time, when PowerShell 7 runs it.
 
 .PARAMETER InstallerPath
   The installer to test. Defaults to the one in this repository.
@@ -25,6 +25,18 @@ $ErrorActionPreference = 'Stop'
 
 Write-Host "== PowerShell $($PSVersionTable.PSVersion)"
 
+$other = $null
+if ($PSVersionTable.PSVersion.Major -gt 5) {
+  $start = New-Object Diagnostics.ProcessStartInfo "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+  $start.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -InstallerPath `"$InstallerPath`""
+  $start.UseShellExecute = $false
+  $start.RedirectStandardOutput = $true
+  # PowerShell 7 leaves its own module path behind, which Windows PowerShell cannot use.
+  $null = $start.Environment.Remove('PSModulePath')
+  $other = [Diagnostics.Process]::Start($start)
+  $reading = $other.StandardOutput.ReadToEndAsync()
+}
+
 $text = [IO.File]::ReadAllText((Resolve-Path -LiteralPath $InstallerPath).ProviderPath)
 $parsed = [Management.Automation.Language.Parser]::ParseInput($text, [ref]$null, [ref]$null)
 $functions = $parsed.FindAll({ $args[0] -is [Management.Automation.Language.FunctionDefinitionAst] }, $false)
@@ -34,10 +46,18 @@ foreach ($name in 'PROXY_HOST', 'PROXY_PORT') { Remove-Item -LiteralPath "Env:$n
 $work = Join-Path ([IO.Path]::GetTempPath()) ('lftp4win-download-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
 New-Item -ItemType Directory -Path $work | Out-Null
 
-# Gives the message of what a script block throws, or nothing.
+# Gives the message of what a script block throws, or nothing. A connection that
+# was refused over its certificate or its TLS version is said to be just that,
+# because Windows says it in its own language.
 function Get-Refusal {
   param([scriptblock]$Do)
-  try { $null = & $Do } catch { return "$($_.Exception.GetBaseException().Message)" }
+  try { $null = & $Do } catch {
+    for ($reason = $_.Exception; $reason; $reason = $reason.InnerException) {
+      if ($reason -is [Security.Authentication.AuthenticationException]) { return 'TLS refused' }
+      if ($reason -is [Net.WebException] -and "$($reason.Status)" -in 'TrustFailure', 'SecureChannelFailure') { return 'TLS refused' }
+    }
+    return "$($_.Exception.GetBaseException().Message)"
+  }
 }
 
 # Gives whether the signature is good for the bytes.
@@ -56,22 +76,28 @@ try {
     Save-Download -Uri 'https://tls-v1-2.badssl.com:1012/' -Destination $target
     (Get-Item -LiteralPath $target).Length -gt 0
   }
-  $servers = [ordered]@{
-    'a certificate that has expired'     = 'https://expired.badssl.com/'
-    'a certificate for another name'     = 'https://wrong.host.badssl.com/'
-    'a certificate signed by itself'     = 'https://self-signed.badssl.com/'
-    'TLS 1.1'                            = 'https://tls-v1-1.badssl.com:1011/'
-    'a server that leads to HTTP'        = 'https://httpbin.org/redirect-to?url=http%3A%2F%2Fexample.com%2F'
-    'a page that is not there'           = 'https://github.com/userdocs/LFTP4WIN-CORE/archive/no-such-branch.zip'
-    'an address without HTTPS'           = 'http://example.com/'
-    'a file, where it is not allowed'    = ([Uri]$InstallerPath).AbsoluteUri
-  }
-  foreach ($case in $servers.Keys) {
-    # Not $name in the block: Test-That has one of its own.
-    $address = $servers[$case]
-    Test-That "refused: $case" {
-      [IO.File]::WriteAllText($target, 'from before')
-      (Get-Refusal { Save-Download -Uri $address -Destination $target }) -and -not (Test-Path -LiteralPath $target)
+  # The reason counts. A server that is down is not one that was refused.
+  # TLS 1.1 shows something only where Windows itself still allows it.
+  $servers = @(
+    @('a certificate that has expired', 'TLS refused', 'https://expired.badssl.com/'),
+    @('a certificate for another name', 'TLS refused', 'https://wrong.host.badssl.com/'),
+    @('a certificate signed by itself', 'TLS refused', 'https://self-signed.badssl.com/'),
+    @('TLS 1.1', 'TLS refused', 'https://tls-v1-1.badssl.com:1011/'),
+    @('a page that is not there', 'answers with 404', 'https://github.com/userdocs/LFTP4WIN-CORE/archive/no-such-branch.zip'),
+    @('an address without HTTPS', 'not an HTTPS address', 'http://example.com/'),
+    @('a file, where it is not allowed', 'not an HTTPS address', ([Uri]$InstallerPath).AbsoluteUri),
+    # The second address is for when the first is down.
+    @('a server that leads to HTTP', 'not an HTTPS address', 'https://httpbin.org/redirect-to?url=http%3A%2F%2Fexample.com%2F', 'https://httpbingo.org/redirect-to?url=http%3A%2F%2Fexample.com%2F')
+  )
+  foreach ($server in $servers) {
+    Test-That "refused: $($server[0])" {
+      foreach ($address in $server | Select-Object -Skip 2) {
+        [IO.File]::WriteAllText($target, 'from before')
+        $refusal = Get-Refusal { Save-Download -Uri $address -Destination $target }
+        if ($refusal -match $server[1]) { break }
+      }
+      if ($refusal -notmatch $server[1]) { throw "expected '$($server[1])', got '$refusal'" }
+      -not (Test-Path -LiteralPath $target)
     }
   }
   Test-That 'a file is copied where it is allowed' {
@@ -154,6 +180,18 @@ try {
   } finally {
     $setup.Dispose()
   }
+  Test-That 'the skeleton cannot be written to while it is open' {
+    $zip = Join-Path $work 'small.zip'
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    New-Item -ItemType Directory -Path "$work\small\top\system" -Force | Out-Null
+    [IO.File]::WriteAllText("$work\small\top\system\a.txt", 'x')
+    # Not CreateFromDirectory: in Windows PowerShell it can write names with backslashes.
+    $made = [IO.Compression.ZipFile]::Open($zip, 'Create')
+    $null = [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($made, "$work\small\top\system\a.txt", 'top/system/a.txt')
+    $made.Dispose()
+    $archive = Get-CoreArchive -Uri ([Uri]$zip).AbsoluteUri -Folder $work
+    try { Get-Refusal { [IO.File]::WriteAllText($archive.Name, 'x') } } finally { $archive.Dispose() }
+  }
   # In place of the download: a program that Cygwin did not sign, with the signature of the one it did.
   function Save-Download {
     param([Uri]$Uri, [string]$Destination)
@@ -166,18 +204,13 @@ try {
   $failed = Complete-Checks
 } finally {
   Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
-}
-
-if ($PSVersionTable.PSVersion.Major -gt 5) {
-  Write-Host ''
-  # PowerShell 7 leaves its own module path behind, which Windows PowerShell cannot use.
-  $saved = $env:PSModulePath
-  try {
-    Remove-Item -LiteralPath Env:PSModulePath
-    & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -InstallerPath $InstallerPath
-    if ($LASTEXITCODE) { $failed++ }
-  } finally {
-    $env:PSModulePath = $saved
+  # Here, so that its results are shown also when this half stops early.
+  if ($other) {
+    $other.WaitForExit()
+    Write-Host ''
+    Write-Host $reading.Result
   }
 }
+
+if ($other -and $other.ExitCode) { $failed++ }
 exit [int]($failed -gt 0)
