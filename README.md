@@ -20,9 +20,11 @@ set CYGWIN_PACKAGES=wget,ca-certificates,gnupg,bsdtar,bash-completion,curl,lftp,
 :: Install the LFTP4WIN Skeleton files to use lftp via WinSCP and Conemu. Installs Conemu, kitty, WinSCP, notepad++ and makes a few minor modifications to the default cygin installation.
 set INSTALL_LFTP4WIN_CORE=yes
 
-:: change the URL to the closest mirror <https://cygwin.com/mirrors.html>
-set CYGWIN_MIRROR=<https://cygwin.mirror.uk.sargasso.net/>
+:: change the URL to the closest mirror https://cygwin.com/mirrors.html
+set CYGWIN_MIRROR=https://www.mirrorservice.org/sites/sourceware.org/pub/cygwin/
 ```
+
+The settings are the lines that start with `set`, between `CONFIG CUSTOMIZATION START` and `CONFIG CUSTOMIZATION END`. Everything below them is the installer itself.
 
 ## Installation
 
@@ -30,16 +32,27 @@ Download and extract the `LFTP4WIN-installer.cmd` to a folder where you want to 
 
 _Warning: Though this can be installed to a path with spaces in it, it's best to not have spaces in the path as it will most likely break stuff in Cygwin unexpectedly._
 
+Double click it to start. You need a 64-bit Windows and no administrator rights. The installer runs in the Windows PowerShell that is part of Windows, or in PowerShell 7 where Windows no longer has that one.
+
 Once Cygwin has been installed `LFTP4WIN-CORE` will be downloaded and applied to the Cygwin installation.
 
 When the installer is finished it will look like this.
 
 ![packages](https://github.com/userdocs/LFTP4WIN-CORE/raw/master/docs/assets/img-docs/install-complete.jpg)
 
-Note: If the install was not complete because your firewall blocks parts of the setup (curl) you can simply run the installer over to download the required files.
+Note: If the install was not complete because your firewall blocks parts of the setup you can simply run the installer over to download the required files.
+
+### What is checked
+
+- Everything is downloaded over HTTPS with TLS 1.2 or newer. A server with a wrong certificate, an error page or a redirect to plain HTTP stops the install.
+- Cygwin's setup program is run only when it is signed with [Cygwin's own key](https://cygwin.com/key/pubring.asc). The updater checks this too. Cygwin's setup then checks every package it installs.
+- The `LFTP4WIN-CORE` zip must be complete, and nothing in it may land outside the folder you install to.
+
+If Cygwin ever changes its key, the installer and the updater stop and say so. Get the newest installer from here and run it again.
+
+An updater from before this version does not check Cygwin's setup program. To get the new one, run the new installer in the same folder. That resets the files that came with `LFTP4WIN-CORE`, so keep a copy of what you changed in them.
 
 ## Post Installation
-
 `cmd` files what they do:
 
 `Double Click Me - WinSCP Startup.cmd` - Starts WinSCP and `kageant` if key files are present.
@@ -90,13 +103,20 @@ It will present you two yes or no options.
 
 ## Testing
 
-`tests/Test-Install.ps1` does a real install into an empty temp folder and checks the result. `tests/Test-Compat.ps1` makes an older install, updates it with its own updater and checks that it still works. GitHub Actions runs both on Windows runners for every push, in this repo and in `LFTP4WIN-CORE`. Each repo is tested with the branch of the same name in the other repo when there is one, otherwise with `master`.
+`tests/Test-Install.ps1` does a real install into an empty temp folder, updates it and checks the result. `tests/Test-Compat.ps1` makes an older install, updates it with its own updater and checks that it still works. GitHub Actions runs both on Windows runners for every push, in this repo and in `LFTP4WIN-CORE`. Each repo is tested with the branch of the same name in the other repo when there is one, otherwise with `master`.
 
 To run it yourself against a local `LFTP4WIN-CORE` checkout, including changes you have not committed:
 
 ```powershell
 .\tests\Test-Install.ps1 -CorePath ..\LFTP4WIN-CORE
 .\tests\Test-Compat.ps1 -CorePath ..\LFTP4WIN-CORE
+```
+
+Two more need no `LFTP4WIN-CORE` and install nothing. `Test-Features.ps1` runs the installer with a stand-in for Cygwin's setup, and tries bad zips, odd folder names and planted programs on it. `Test-Download.ps1` checks that bad downloads are refused.
+
+```powershell
+.\tests\Test-Features.ps1
+.\tests\Test-Download.ps1
 ```
 
 Only one install test runs on a machine at a time. A second one waits for the first to finish.

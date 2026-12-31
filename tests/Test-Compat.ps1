@@ -115,37 +115,6 @@ try {
   # -------------------------------------------------------------------------
   # Helpers
   # -------------------------------------------------------------------------
-  # Runs a line of cmd in the install folder with no window, and stops it when
-  # it takes too long.
-  function Invoke-Batch {
-    param([string]$Name, [string]$Line, [int]$TimeoutSeconds)
-    $log = Join-Path $work "$Name.log"
-    $process = Start-Process -FilePath $env:ComSpec -ArgumentList "/d /c `"$Line > `"$log`" 2>&1`"" -WorkingDirectory $InstallDir -WindowStyle Hidden -PassThru
-    # Windows PowerShell only knows the exit code later if this was read now.
-    $null = $process.Handle
-    $inTime = $process.WaitForExit($TimeoutSeconds * 1000)
-    if (-not $inTime) {
-      taskkill.exe /pid $process.Id /t /f | Out-Null
-      Write-Host "       Stopped after $TimeoutSeconds seconds."
-    }
-    # Shared, because a program that got away can still have the log open.
-    $reader = New-Object IO.StreamReader ([IO.File]::Open($log, 'Open', 'Read', 'ReadWrite'))
-    try { $text = $reader.ReadToEnd() } finally { $reader.Dispose() }
-    [pscustomobject]@{ Exit = if ($inTime) { $process.ExitCode }; Text = $text }
-  }
-
-  # Copies a script with one piece of text in it replaced, the first of as many
-  # as expected. Every other byte stays, line endings too.
-  function Copy-Replaced {
-    param([string]$Source, [string]$Destination, [string]$Old, [string]$New, [int]$Expected = 1)
-    $latin1 = [Text.Encoding]::GetEncoding(28591)
-    $text = $latin1.GetString([IO.File]::ReadAllBytes($Source))
-    $count = ([regex]::Matches($text, [regex]::Escape($Old))).Count
-    if ($count -ne $Expected) { throw "Expected $Expected of '$Old' in $Source, found $count." }
-    $at = $text.IndexOf($Old, [StringComparison]::Ordinal)
-    [IO.File]::WriteAllBytes($Destination, $latin1.GetBytes($text.Substring(0, $at) + $New + $text.Substring($at + $Old.Length)))
-  }
-
   # The lines that say something went wrong. bash always prints the first two
   # when it has no terminal.
   function Get-ErrorLine {
@@ -171,7 +140,7 @@ try {
       Test-That "${When}: the launcher is as this test knows it" { throw $reason }
       return
     }
-    $run = Invoke-Batch -Name "start $When".Replace(' ', '-') -Line ".\$copy < nul" -TimeoutSeconds 120
+    $run = Invoke-Batch -Folder $InstallDir -Log "$work\start-$($When.Replace(' ', '-')).log" -Line ".\$copy < nul" -TimeoutSeconds 120
     $found = @{}
     foreach ($match in [regex]::Matches($run.Text, '(?m)^probe-(\w+)=(.*?)\r?$')) { $found[$match.Groups[1].Value] = $match.Groups[2].Value }
     $errors = @(Get-ErrorLine -Text $run.Text)
@@ -213,7 +182,7 @@ try {
     $marker = "$InstallDir\system\$markerName"
     if (Test-Path -LiteralPath $marker) { Remove-Item -LiteralPath $marker -Force }
     $started = Get-Date
-    $run = Invoke-Batch -Name $When.Replace(' ', '-') -Line ".\LFTP4WIN-updater.cmd < `"$answers`"" -TimeoutSeconds 300
+    $run = Invoke-Batch -Folder $InstallDir -Log "$work\$($When.Replace(' ', '-')).log" -Line ".\LFTP4WIN-updater.cmd < `"$answers`"" -TimeoutSeconds 300
     $errors = @(Get-ErrorLine -Text $run.Text)
     $errors | ForEach-Object { Write-Host "       $_" }
     Test-That "${When}: the updater ends with exit code 0" { $run.Exit -eq 0 -and $run.Text -match 'update completed successfully' }
@@ -296,7 +265,7 @@ echo "probe-end=yes"
   Write-Host '== Old install'
   # With no input, the pause of a minute at its end is over at once. Its exit
   # code is that of the pause, so its last message counts instead.
-  $install = Invoke-Batch -Name 'install' -Line '.\LFTP4WIN-installer.cmd < nul' -TimeoutSeconds 1200
+  $install = Invoke-Batch -Folder $InstallDir -Log "$work\install.log" -Line '.\LFTP4WIN-installer.cmd < nul' -TimeoutSeconds 1200
   $made = $install.Text -match 'Installing \[LFTP4WIN Portable\] succeeded'
   Test-That 'the old installer succeeds' { $made }
 

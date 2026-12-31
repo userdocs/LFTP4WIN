@@ -2,7 +2,7 @@
 
 ## 1. Project goal
 
-One Windows batch file, `LFTP4WIN-installer.cmd`, that installs a portable Cygwin with lftp into its own folder and unpacks the `userdocs/LFTP4WIN-CORE` skeleton over it, for Windows users who want lftp driven from WinSCP without installing anything system-wide. It is developed as a pair with LFTP4WIN-CORE: the installer writes the launchers and updater, and the skeleton supplies the applications, scripts and settings they use.
+One file, `LFTP4WIN-installer.cmd`, batch at its top and PowerShell below, that installs a portable Cygwin with lftp into its own folder and unpacks the `userdocs/LFTP4WIN-CORE` skeleton over it, for Windows users who want lftp driven from WinSCP without installing anything system-wide. It is developed as a pair with LFTP4WIN-CORE: the installer writes the launchers and updater, and the skeleton supplies the applications, scripts and settings they use.
 
 - **Workflow:** the `feature-dev` plugin, one backlog item at a time (section 4). **Nothing starts until the owner says so.**
 - **Backlog:** `docs/dev/BACKLOG.md`
@@ -31,7 +31,9 @@ One Windows batch file, `LFTP4WIN-installer.cmd`, that installs a portable Cygwi
 - Work on `modernise`, not `master`.
 - **This repository is half of a pair.** The other half is `userdocs/LFTP4WIN-CORE`, the skeleton, checked out beside this one as `../LFTP4WIN-CORE` and on a branch with the same name. Read its `AGENTS.md` before changing it. Work that spans both is designed, planned and tracked here, in `docs/dev/`.
 - **Installs already in use fetch `master` of both repositories.** Their updater was written when they were installed and is never replaced, so a change must keep working with an older `LFTP4WIN-updater.cmd` and with the other repository's `master`. A plan for a change that spans both says which repository lands first.
-- `LFTP4WIN-installer.cmd` writes `LFTP4WIN-updater.cmd`, `LFTP4WIN-terminal.cmd` and `system/portable-init.sh` by echoing them a line at a time. To change one of those, change the `echo` lines with `cmd` escaping (`^` before `( ) | & < >`, `%%` for `%`), then read the generated file.
+- `LFTP4WIN-installer.cmd` is a batch file and a PowerShell script at once. The batch part holds the settings, as `set` lines that users edit, and starts PowerShell. The rest runs in Windows PowerShell 5.1 and in PowerShell 7, so write for both. Nothing from the command line or a folder name may become code: values go through the environment.
+- It writes `LFTP4WIN-updater.cmd`, `LFTP4WIN-terminal.cmd` and `system/portable-init.sh` from the texts in its `Get-...Text` functions. `tests/golden/` has the result, byte for byte. A change to one of them changes its golden file in the same commit, so that the diff shows what users get. The function that checks Cygwin's signature is copied into the updater.
+- Every download is checked before it is used, and there is no switch to turn a check off. `Test-Features.ps1` and `Test-Download.ps1` try to get past the checks. Never let `Test-Features.ps1` reach the real `curl.exe` or Cygwin's setup: it takes no lock.
 - Users start the installer by double-clicking it in the folder to install into, without administrator rights. Keep that working.
 - **The WinSCP layer is not changed.** The owner set this on 2026-12-30. The work in hand is this installer, how it unpacks the skeleton, and the Cygwin environment an install ends with. On top of that environment the skeleton has WinSCP custom commands and the scripts they run, which drive lftp and the ssh tools for the user. They must keep working as they do today. The skeleton's `AGENTS.md` lists the files and gives the rule in full: do not edit them unless the owner agrees to that change by name, and do not change anything they read from the environment without first finding out what they read.
 
@@ -41,13 +43,15 @@ One Windows batch file, `LFTP4WIN-installer.cmd`, that installs a portable Cygwi
 pwsh tests/Test-Install.ps1 -CorePath ../LFTP4WIN-CORE         # a real install into a temp folder
 pwsh tests/Test-Install.ps1 -CorePath ../LFTP4WIN-CORE -Keep   # the same, keeping the install to look at
 pwsh tests/Test-Compat.ps1 -CorePath ../LFTP4WIN-CORE          # an older install, updated to the skeleton on disk
+pwsh tests/Test-Features.ps1                                   # what the installer does, with a stand-in for Cygwin's setup
+pwsh tests/Test-Download.ps1                                   # bad downloads are refused; needs the internet
 ```
 
-**One install at a time.** Both tests above make a real install. Never start a second one, or the `install` or `compat` gate of the other repository, while one is running: run the two repositories' gates one after the other. The tests hold a lock for this, so a second one waits for the first and then runs (`-LockTimeoutMinutes`, 60 by default; exit code 3 when it gives up). `tests/Test-Lock.ps1` checks the lock.
+**One install at a time.** `Test-Install.ps1` and `Test-Compat.ps1` make a real install. Never start a second one, or the `install` or `compat` gate of the other repository, while one is running: run the two repositories' gates one after the other. The tests hold a lock for this, so a second one waits for the first and then runs (`-LockTimeoutMinutes`, 60 by default; exit code 3 when it gives up). `tests/Test-Lock.ps1` checks the lock.
 
 The tests need the skeleton checked out beside this repository, and a connection to download Cygwin. A Cygwin setup window opens while each runs, for about five minutes. `-CorePath` takes the skeleton's tracked files as they are on disk, so a new file there must be added with `git add` to be included.
 
-`.github/workflows/test-install.yml` runs the same two tests, each on a Windows runner of its own, here and in the skeleton, each with the other's branch of the same name when there is one, else `master`.
+`.github/workflows/test-install.yml` runs the same tests, each on a Windows runner of its own. The skeleton's workflow runs the two real installs. Each takes the other repository's branch of the same name when there is one, else `master`.
 
 ### Verification gates
 
@@ -56,7 +60,7 @@ pwsh tools/dev/verify.ps1             # every gate
 pwsh tools/dev/verify.ps1 actions     # any subset, while iterating
 ```
 
-Gates are listed in `tools/dev/gates.json`: `install` and `compat` run the two tests above, one after the other, `lock` checks that two installs cannot run at once, `outside` checks `tests/Outside.ps1`, which tells the install test what changed outside the install folder, and `actions`, which checks GitHub Actions, is always added. The script runs them in parallel, prints one `PASS`/`FAIL` line each with the end of any failing log, and writes full logs to `.verify/<gate>.log`.
+Gates are listed in `tools/dev/gates.json`: `install` and `compat` run the two real installs, one after the other, `features` and `download` run the two quick tests of the installer, `lock` checks that two installs cannot run at once, `outside` checks `tests/Outside.ps1`, which tells the install test what changed outside the install folder, and `actions`, which checks GitHub Actions, is always added. The script runs them in parallel, prints one `PASS`/`FAIL` line each with the end of any failing log, and writes full logs to `.verify/<gate>.log`.
 
 **Output discipline:** never stream raw build output into an agent's context. Search the log instead.
 

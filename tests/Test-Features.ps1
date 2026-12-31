@@ -1,0 +1,489 @@
+#Requires -Version 7
+<#
+.SYNOPSIS
+  Checks what the installer does, in seconds and without installing Cygwin.
+
+.DESCRIPTION
+  Runs a copy of LFTP4WIN-installer.cmd with a stand-in for Cygwin's setup. The
+  stand-in writes down how it was called and puts small stand-ins for the few
+  Cygwin programs the installer uses into system\bin. bsdtar is the tar.exe of
+  Windows, which is the same program. Test-Install.ps1 does the real thing.
+
+  Nothing in the installer knows about this. The copy gets one function put in
+  the place of another, the one that downloads Cygwin's setup and checks it.
+  Test-Download.ps1 checks that one. The installer from before PowerShell can be
+  tested too: it runs the first curl.exe on PATH, and that is the stand-in.
+
+  The real curl.exe must never be found here. With it, the old installer makes a
+  real install.
+
+  tests/golden holds the files the installer must generate, byte for byte.
+
+.PARAMETER InstallerPath
+  The installer to test. Defaults to the one in this repository.
+#>
+[CmdletBinding()]
+param([string]$InstallerPath = (Join-Path $PSScriptRoot '..\LFTP4WIN-installer.cmd'))
+
+$ErrorActionPreference = 'Stop'
+
+. (Join-Path $PSScriptRoot 'Common.ps1') -TestTitle 'Feature test'
+
+$latin1 = [Text.Encoding]::GetEncoding(28591)
+$installerText = $latin1.GetString([IO.File]::ReadAllBytes((Resolve-Path -LiteralPath $InstallerPath).Path))
+$isPowerShell = $installerText.StartsWith('<# :')
+$golden = Join-Path $PSScriptRoot 'golden'
+
+$work = New-InstallFolder -Path (Join-Path ([IO.Path]::GetTempPath()) ('lftp4win-features-' + [Guid]::NewGuid().ToString('N').Substring(0, 8)))
+$tools = Join-Path $work 'tools'
+$standIn = Join-Path $tools 'curl.exe'
+
+# One program, which goes by the name it is started under.
+$source = @'
+using System;
+using System.IO;
+using System.Linq;
+using System.Text;
+
+static class StandIn {
+  static string After(string[] args, string name) {
+    int at = Array.IndexOf(args, name);
+    return at < 0 ? null : args[at + 1];
+  }
+
+  static int Main(string[] args) {
+    string self = System.Reflection.Assembly.GetExecutingAssembly().Location;
+    string name = Path.GetFileNameWithoutExtension(self).ToLowerInvariant();
+    string log = Environment.GetEnvironmentVariable("STANDIN_LOG");
+    File.AppendAllText(log, name + "\t" + string.Join("\t", args) + "\n");
+    var output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false));
+    output.NewLine = "\n";
+    output.AutoFlush = true;
+
+    if (name.StartsWith("setup")) {
+      string code = Environment.GetEnvironmentVariable("STANDIN_EXIT");
+      if (!string.IsNullOrEmpty(code)) return int.Parse(code);
+      string root = After(args, "--root");
+      string bin = Path.Combine(root, "bin");
+      Directory.CreateDirectory(bin);
+      Directory.CreateDirectory(Path.Combine(root, "etc"));
+      foreach (string tool in new[] { "bash", "curl", "mkgroup", "mkpasswd", "cygpath", "ln", "touch", "sed", "cut" })
+        File.Copy(self, Path.Combine(bin, tool + ".exe"), true);
+      File.Copy(Path.Combine(Environment.SystemDirectory, "tar.exe"), Path.Combine(bin, "bsdtar.exe"), true);
+      foreach (string left in new[] { "Cygwin.bat", "Cygwin.ico", "Cygwin-Terminal.ico" })
+        File.WriteAllText(Path.Combine(root, left), "x");
+      string cache = After(args, "--local-package-dir");
+      Directory.CreateDirectory(cache);
+      File.WriteAllText(Path.Combine(cache, "package.tar"), "x");
+      return 0;
+    }
+
+    switch (name) {
+      case "curl":
+        string url = args.First(a => a.Contains("://"));
+        string target = After(args, "-o");
+        if (url.Contains("setup-x86_64")) File.Copy(self, target, true);
+        else if (url.EndsWith("requirements")) File.WriteAllText(target, "curl,lftp\n");
+        else if (url.StartsWith("file:")) File.Copy(new Uri(url).LocalPath, target, true);
+        else return 22;
+        return 0;
+      case "mkgroup":
+        output.WriteLine("None:S-1-5-21-1-2-3-513:197121:");
+        return 0;
+      case "mkpasswd":
+        output.WriteLine("winuser:*:1001:197121:U-PC\\winuser,S-1-5-21-1-2-3-1001:/home/winuser:/bin/bash");
+        return 0;
+      case "cygpath":
+        string path = args.Last().TrimEnd('\\');
+        output.WriteLine("/cygdrive/" + char.ToLowerInvariant(path[0]) + path.Substring(2).Replace('\\', '/'));
+        return 0;
+      case "bash":
+        // What the installer from before PowerShell builds in bash.
+        string at = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(self), "..", "..", "home"));
+        output.WriteLine(Environment.GetEnvironmentVariable("USERNAME") + ":*:1001:197121:U-PC\\winuser,S-1-5-21-1-2-3-1001:/cygdrive/"
+          + char.ToLowerInvariant(at[0]) + at.Substring(2).Replace('\\', '/') + ":/bin/bash");
+        return 0;
+      case "touch":
+        File.WriteAllText(args.Last(), "");
+        return 0;
+      case "sed":
+        File.WriteAllText(args.Last(), File.ReadAllText(args.Last()).Replace("\r\n", "\n"));
+        return 0;
+      default:
+        return 0;
+    }
+  }
+}
+'@
+
+# A program that shows it was run, to lie beside the installer.
+$plantedSource = @'
+using System.IO;
+static class Planted {
+  static int Main() {
+    string self = System.Reflection.Assembly.GetExecutingAssembly().Location;
+    File.AppendAllText(Path.Combine(Path.GetDirectoryName(self), "planted-ran.txt"), Path.GetFileName(self) + "\n");
+    return 0;
+  }
+}
+'@
+
+# Only Windows PowerShell can still make a program out of C#.
+function New-Program {
+  param([string]$Source, [string]$Path)
+  $file = "$Path.cs"
+  [IO.File]::WriteAllText($file, $Source)
+  $saved = $env:PSModulePath
+  try {
+    $env:PSModulePath = $null
+    & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "Add-Type -TypeDefinition ([IO.File]::ReadAllText('$file')) -OutputAssembly '$Path' -OutputType ConsoleApplication"
+  } finally {
+    $env:PSModulePath = $saved
+  }
+  if (-not (Test-Path -LiteralPath $Path)) { throw "Could not make $Path" }
+}
+
+# Makes a zip of the names and texts given. A name that starts with "link:" is a
+# symbolic link to its text.
+function New-Zip {
+  param([string]$Path, [Collections.IDictionary]$Entry)
+  $stream = [IO.File]::Create($Path)
+  $zip = [IO.Compression.ZipArchive]::new($stream, 'Create')
+  foreach ($name in $Entry.Keys) {
+    $item = $zip.CreateEntry(($name -replace '^link:'))
+    if ($name -like 'link:*') { $item.ExternalAttributes = 0xA1FF -shl 16 }
+    $writer = [IO.StreamWriter]::new($item.Open())
+    $writer.Write($Entry[$name])
+    $writer.Dispose()
+  }
+  $zip.Dispose()
+  if (@($Entry.Keys) -like 'link:*') {
+    # Say that the zip was made on Unix, where the attributes can mean a link.
+    $bytes = [IO.File]::ReadAllBytes($Path)
+    for ($i = 0; $i -lt $bytes.Length - 5; $i++) {
+      if ($bytes[$i] -eq 0x50 -and $bytes[$i + 1] -eq 0x4B -and $bytes[$i + 2] -eq 1 -and $bytes[$i + 3] -eq 2) { $bytes[$i + 5] = 3 }
+    }
+    [IO.File]::WriteAllBytes($Path, $bytes)
+  }
+}
+
+# A small skeleton, with more files or others when given.
+function New-Skeleton {
+  param([string]$Name, [Collections.IDictionary]$More = @{})
+  $top = 'LFTP4WIN-CORE-master'
+  $entry = [ordered]@{
+    "$top/system/.core-cleanup"  = '# nothing'
+    "$top/system/etc/lftp.conf"  = 'from the skeleton'
+    "$top/home/.bashrc"          = 'from the skeleton'
+    "$top/.gitattributes"        = 'x'
+    "$top/README.md"             = 'x'
+    "$top/LICENSE.txt"           = 'x'
+    "$top/docs/a.md"             = 'x'
+  }
+  foreach ($key in $More.Keys) { $entry[$key] = $More[$key] }
+  $path = Join-Path $work "$Name.zip"
+  New-Zip -Path $path -Entry $entry
+  ([Uri]$path).AbsoluteUri
+}
+
+# Puts the installer into a folder, with settings changed as a user would.
+function New-Case {
+  param([string]$Folder, [hashtable]$Setting = @{}, [switch]$NoWindowsPowerShell)
+  $dir = Join-Path $work $Folder
+  New-Item -ItemType Directory -Path $dir -Force | Out-Null
+  $text = $installerText
+  foreach ($name in $Setting.Keys) {
+    $line = [regex]"(?m)^set $name=[^\r\n]*"
+    if ($line.Matches($text).Count -ne 1) { throw "The installer has not one line that sets $name." }
+    $text = $line.Replace($text, "set $name=$($Setting[$name])".Replace('$', '$$'))
+  }
+  if ($isPowerShell) {
+    $last = $text.LastIndexOf("`r`ntry {`r`n")
+    if ($last -lt 0) { throw 'The start of the installer was not found.' }
+    $text = $text.Insert($last, "`r`nfunction Get-CygwinSetup { param([string]`$Folder) `$file = Join-Path `$Folder 'setup-x86_64.exe'; [IO.File]::Copy(`$env:STANDIN, `$file, `$true); [IO.File]::Open(`$file, 'Open', 'Read', 'Read') }")
+  }
+  if ($NoWindowsPowerShell) {
+    # The first is the installer's own. The other one is in the updater it writes.
+    $at = $text.IndexOf('v1.0\powershell.exe')
+    if ($at -lt 0) { throw 'The path of Windows PowerShell was not found.' }
+    $text = $text.Remove($at, 'v1.0\powershell.exe'.Length).Insert($at, 'v1.0\gone.exe')
+  }
+  [IO.File]::WriteAllBytes("$dir\LFTP4WIN-installer.cmd", $latin1.GetBytes($text))
+  $dir
+}
+
+# Runs the installer in the folder and gives what came of it.
+function Invoke-Case {
+  param([string]$Dir, [string]$CoreUrl, [string]$Argument, [hashtable]$Environment = @{}, [string]$From = $Dir, [string]$File = 'LFTP4WIN-installer.cmd', [string]$InputFile = 'nul')
+  $log = "$Dir.log"
+  Remove-Item -LiteralPath $log -ErrorAction SilentlyContinue
+  $set = @{
+    LFTP4WIN_UNATTENDED = '1'; LFTP4WIN_CORE_URL = $CoreUrl; STANDIN = $standIn; STANDIN_LOG = $log; STANDIN_EXIT = $null
+    NoDefaultCurrentDirectoryInExePath = $null; LFTP4WIN_DEBUG = $null
+    PATH = "$tools;$env:SystemRoot\System32;$env:SystemRoot"
+  }
+  foreach ($name in $Environment.Keys) { $set[$name] = $Environment[$name] }
+  $start = [Diagnostics.ProcessStartInfo]::new($env:ComSpec)
+  $start.Arguments = "/d /s /c `"`"$Dir\$File`" $Argument < `"$InputFile`" 2>&1`""
+  $start.WorkingDirectory = $From
+  $start.UseShellExecute = $false
+  $start.CreateNoWindow = $true
+  $start.RedirectStandardOutput = $true
+  foreach ($name in $set.Keys) {
+    if ($null -eq $set[$name]) { $null = $start.Environment.Remove($name) } else { $start.Environment[$name] = $set[$name] }
+  }
+  $clock = [Diagnostics.Stopwatch]::StartNew()
+  $process = [Diagnostics.Process]::Start($start)
+  $reading = $process.StandardOutput.ReadToEndAsync()
+  $ended = $process.WaitForExit(120000)
+  if (-not $ended) { $process.Kill($true) }
+  $calls = @(if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log })
+  $setup = @($calls | Where-Object { $_ -like 'setup*' })
+  [pscustomobject]@{
+    Dir = $Dir; Exit = if ($ended) { $process.ExitCode }; Text = $reading.Result; Seconds = $clock.Elapsed.TotalSeconds
+    Calls = $calls; Setup = @(if ($setup) { $setup[0].Split("`t") | Select-Object -Skip 1 })
+  }
+}
+
+# The word after a name in what Cygwin's setup was given.
+function Get-SetupValue {
+  param($Run, [string]$Name)
+  $at = [Array]::IndexOf([string[]]$Run.Setup, $Name)
+  if ($at -ge 0) { $Run.Setup[$at + 1] }
+}
+
+function Test-Golden {
+  param([string]$When, [string]$Dir, [string]$Folder = $golden, [string]$UserName = 'LFTP4WIN')
+  foreach ($file in 'LFTP4WIN-updater.cmd', 'LFTP4WIN-terminal.cmd', 'system\portable-init.sh') {
+    $from = Join-Path $Folder (Split-Path $file -Leaf)
+    if (-not (Test-Path -LiteralPath $from)) { $from = Join-Path $golden (Split-Path $file -Leaf) }
+    Test-That "${When}: generates $file as it should be" {
+      $want = $latin1.GetString([IO.File]::ReadAllBytes($from)) -creplace '(?m)^(set "?USERNAME=)LFTP4WIN', "`${1}$UserName"
+      $latin1.GetString([IO.File]::ReadAllBytes("$Dir\$file")) -ceq $want
+    }
+  }
+}
+
+try {
+  New-Item -ItemType Directory -Path $tools | Out-Null
+  New-Program -Source $source -Path $standIn
+  $skeleton = New-Skeleton -Name 'skeleton'
+
+  # -------------------------------------------------------------------------
+  Write-Host '== As it comes'
+  $dir = New-Case -Folder 'default'
+  $run = Invoke-Case -Dir $dir -CoreUrl $skeleton
+  if ($run.Exit -ne 0) { Write-Host $run.Text }
+  Test-That 'default: ends with exit code 0' { $run.Exit -eq 0 -and $run.Text -match 'Installing \[LFTP4WIN Portable\] succeeded' }
+  Test-That 'default: Cygwin setup gets the switches it always got' {
+    $given = $run.Setup | Where-Object { $_ -like '--*' } | Sort-Object
+    $want = '--no-admin', '--site', '--root', '--local-package-dir', '--no-shortcuts', '--no-desktop', '--delete-orphans', '--upgrade-also', '--no-replaceonreboot', '--no-write-registry', '--quiet-mode', '--packages' | Sort-Object
+    ($given -join ' ') -ceq ($want -join ' ')
+  }
+  Test-That 'default: installs into its own folder' {
+    (Get-SetupValue $run '--root') -eq "$dir\system" -and (Get-SetupValue $run '--local-package-dir') -eq "$dir\system\.pkg-cache"
+  }
+  Test-That 'default: the mirror' { (Get-SetupValue $run '--site') -ceq 'https://www.mirrorservice.org/sites/sourceware.org/pub/cygwin/' }
+  Test-That 'default: the packages' {
+    (Get-SetupValue $run '--packages') -ceq 'wget,ca-certificates,gnupg,bsdtar,bash-completion,curl,lftp,ssh-pageant,openssh,openssl,sshpass,procps-ng'
+  }
+  Test-That 'default: fstab mounts /cygdrive' { (Get-Content -LiteralPath "$dir\system\etc\fstab") -contains 'none /cygdrive cygdrive binary,noacl,posix=0,sparse,user 0 0' }
+  Test-That 'default: passwd has one line, for LFTP4WIN and the home here' {
+    $at = "/cygdrive/$($dir.Substring(0, 1).ToLowerInvariant())$($dir.Substring(2).Replace('\', '/'))/home"
+    (Get-Content -LiteralPath "$dir\system\etc\passwd" -Raw).TrimEnd() -ceq "LFTP4WIN:*:1001:197121:U-PC\winuser,S-1-5-21-1-2-3-1001:${at}:/bin/bash"
+  }
+  Test-That 'default: group is what Cygwin says' { (Get-Content -LiteralPath "$dir\system\etc\group" -Raw).TrimEnd() -ceq 'None:S-1-5-21-1-2-3-513:197121:' }
+  Test-That 'default: links the terminfo folder' { ($run.Calls -replace "'") -ccontains "ln`t-fsn`t../usr/share/terminfo`t/lib/terminfo" }
+  Test-That 'default: unpacks the skeleton' { (Get-Content -LiteralPath "$dir\system\etc\lftp.conf") -eq 'from the skeleton' -and (Test-Path -LiteralPath "$dir\home\.bashrc") }
+  Test-That 'default: marks the skeleton as installed' { Test-Path -LiteralPath "$dir\system\.core-installed" }
+  Test-Golden -When 'default' -Dir $dir
+  $left = '.gitattributes', 'README.md', 'LICENSE.txt', 'docs', 'system\.pkg-cache', 'system\Cygwin.bat', 'system\Cygwin.ico', 'system\Cygwin-Terminal.ico', 'system\tmp\lftp4win_core.zip', 'system\tmp\setup-x86_64.exe'
+  foreach ($file in $left) { Test-That "default: leaves no $file" { -not (Test-Path -LiteralPath "$dir\$file") } }
+  Test-That 'default: unattended, it does not wait' { $run.Text -notmatch 'Input redirection is not supported' }
+
+  # -------------------------------------------------------------------------
+  Write-Host ''
+  Write-Host '== A second install over the first'
+  Set-Content -LiteralPath "$dir\system\etc\lftp.conf" -Value 'changed by the user'
+  Set-Content -LiteralPath "$dir\home\my own file.txt" -Value 'mine'
+  $run = Invoke-Case -Dir $dir -CoreUrl $skeleton
+  Test-That 'again: ends with exit code 0' { $run.Exit -eq 0 }
+  Test-That 'again: puts the skeleton back as it came' { (Get-Content -LiteralPath "$dir\system\etc\lftp.conf") -eq 'from the skeleton' }
+  Test-That 'again: leaves what is not in the skeleton' { (Get-Content -LiteralPath "$dir\home\my own file.txt") -eq 'mine' }
+
+  # -------------------------------------------------------------------------
+  Write-Host ''
+  Write-Host '== Settings changed at the top of the file'
+  $dir = New-Case -Folder 'settings' -Setting @{
+    LFTP4WIN_USERNAME = 'seedbox'; CYGWIN_PACKET_MANAGER = 'yes'; CYGWIN_PACKAGES = 'curl,lftp,nano'; INSTALL_LFTP4WIN_CORE = 'no'
+    CYGWIN_MIRROR = 'https://mirror.invalid/cygwin/'; DELETE_CYGWIN_PACKAGE_CACHE = 'no'
+  }
+  $run = Invoke-Case -Dir $dir -CoreUrl $skeleton
+  Test-That 'settings: ends with exit code 0' { $run.Exit -eq 0 }
+  Test-That 'settings: the user name' { (Get-Content -LiteralPath "$dir\system\etc\passwd" -Raw) -clike 'seedbox:*' }
+  Test-That 'settings: the packages' { (Get-SetupValue $run '--packages') -ceq 'curl,lftp,nano' }
+  Test-That 'settings: the mirror' { (Get-SetupValue $run '--site') -ceq 'https://mirror.invalid/cygwin/' }
+  Test-That 'settings: opens the package manager' { $run.Setup -ccontains '--package-manager' }
+  Test-That 'settings: keeps the package cache' { Test-Path -LiteralPath "$dir\system\.pkg-cache\package.tar" }
+  Test-That 'settings: installs no skeleton' { -not (Test-Path -LiteralPath "$dir\home") -and -not (Test-Path -LiteralPath "$dir\system\.core-installed") }
+  Test-Golden -When 'settings' -Dir $dir -Folder "$golden\nocore" -UserName 'seedbox'
+
+  $dir = New-Case -Folder 'proxy' -Setting @{ PROXY_HOST = 'proxy.invalid'; PROXY_PORT = '3128' }
+  $run = Invoke-Case -Dir $dir -CoreUrl $skeleton
+  Test-That 'proxy: Cygwin setup is told of it' { $run.Exit -eq 0 -and (Get-SetupValue $run '--proxy') -ceq 'proxy.invalid:3128' }
+
+  # -------------------------------------------------------------------------
+  Write-Host ''
+  Write-Host '== When it fails, and how it is started'
+  $dir = New-Case -Folder 'failing'
+  $run = Invoke-Case -Dir $dir -CoreUrl $skeleton -Environment @{ STANDIN_EXIT = '3' }
+  Test-That 'failing: a setup that fails gives an exit code that is not 0' { $null -ne $run.Exit -and $run.Exit -ne 0 }
+  Test-That 'failing: says so' { $run.Text -match 'Installing \[LFTP4WIN Portable\] FAILED' }
+  Test-That 'failing: goes no further' { -not (Test-Path -LiteralPath "$dir\LFTP4WIN-updater.cmd") }
+
+  $dir = New-Case -Folder 'debug'
+  $plain = Invoke-Case -Dir $dir -CoreUrl $skeleton
+  $debug = Invoke-Case -Dir $dir -CoreUrl $skeleton -Argument '--debug'
+  Test-That '--debug: shows each command' { $debug.Exit -eq 0 -and $debug.Text.Length -gt 3 * $plain.Text.Length }
+  $attended = Invoke-Case -Dir $dir -CoreUrl $skeleton -Environment @{ LFTP4WIN_UNATTENDED = $null }
+  # The pause cannot wait without a console, and says that.
+  Test-That 'attended: pauses at the end' { $attended.Exit -eq 0 -and $attended.Text -match 'Input redirection is not supported' }
+
+  $dir = New-Case -Folder 'elsewhere'
+  $other = New-InstallFolder -Path (Join-Path $work 'other')
+  $run = Invoke-Case -Dir $dir -CoreUrl $skeleton -From $other
+  Test-That 'started from another folder: installs beside the installer' {
+    $run.Exit -eq 0 -and (Get-Item -LiteralPath "$dir\system\etc\passwd").Length -gt 0 -and -not (Get-ChildItem -LiteralPath $other -Force)
+  }
+
+  # -------------------------------------------------------------------------
+  # What the installer from before PowerShell never did.
+  if ($isPowerShell) {
+    Write-Host ''
+    Write-Host '== Odd names'
+    $odd = "a [b] & c! `$(d) 100% it's " + [char]0xE9
+    foreach ($shell in 'Windows PowerShell', 'PowerShell 7') {
+      $dir = New-Case -Folder "$odd $($shell.Length)" -NoWindowsPowerShell:($shell -eq 'PowerShell 7')
+      $run = Invoke-Case -Dir $dir -CoreUrl $skeleton
+      Test-That "$shell, odd folder name: installs there" {
+        $run.Exit -eq 0 -and (Get-SetupValue $run '--root') -ceq "$dir\system" -and
+        (Get-Content -LiteralPath "$dir\system\etc\lftp.conf") -eq 'from the skeleton'
+      }
+      Test-That "$shell, odd folder name: passwd has the home here" {
+        (Get-Content -LiteralPath "$dir\system\etc\passwd" -Raw).Contains(":/cygdrive/$($dir.Substring(0, 1).ToLowerInvariant())$($dir.Substring(2).Replace('\', '/'))/home:/bin/bash")
+      }
+      Test-Golden -When "$shell, odd folder name" -Dir $dir
+    }
+    $dir = New-Case -Folder 'spaces' -Setting @{ LFTP4WIN_USERNAME = 'seed box  '; INSTALL_LFTP4WIN_CORE = 'yes ' }
+    $run = Invoke-Case -Dir $dir -CoreUrl $skeleton
+    Test-That 'a space at the end of a settings line does no harm' {
+      $run.Exit -eq 0 -and (Test-Path -LiteralPath "$dir\home\.bashrc") -and (Get-Content -LiteralPath "$dir\system\etc\passwd" -Raw) -clike 'seed box:*'
+    }
+    # The user name ends up in files that cmd and bash run.
+    $dir = New-Case -Folder 'bad-name' -Setting @{ LFTP4WIN_USERNAME = 'a"b$(id)' }
+    $run = Invoke-Case -Dir $dir -CoreUrl $skeleton
+    Test-That 'a user name that would be run as code is refused' { $run.Exit -eq 1 -and -not $run.Setup -and $run.Text -match 'LFTP4WIN_USERNAME' }
+
+    # -----------------------------------------------------------------------
+    Write-Host ''
+    Write-Host '== Programs lying beside the installer'
+    $dir = New-Case -Folder 'planted'
+    $planted = Join-Path $work 'planted.exe'
+    New-Program -Source $plantedSource -Path $planted
+    foreach ($name in 'powershell', 'pwsh', 'cmd', 'curl', 'tar', 'bsdtar', 'timeout', 'mkgroup', 'mkpasswd', 'cygpath', 'ln', 'setup-x86_64') {
+      Copy-Item -LiteralPath $planted -Destination "$dir\$name.exe"
+    }
+    $run = Invoke-Case -Dir $dir -CoreUrl $skeleton -Environment @{ LFTP4WIN_UNATTENDED = $null }
+    Test-That 'planted: installs' { $run.Exit -eq 0 }
+    Test-That 'planted: runs none of them' { -not (Test-Path -LiteralPath "$dir\planted-ran.txt") }
+
+    # -----------------------------------------------------------------------
+    Write-Host ''
+    Write-Host '== The updater it writes'
+    $answers = Join-Path $work 'answers.txt'
+    [IO.File]::WriteAllText($answers, "y`r`nn`r`ny`r`n")
+    $dir = New-Case -Folder 'a folder'
+    $null = Invoke-Case -Dir $dir -CoreUrl $skeleton
+    # The curl of this install gives the stand-in for Cygwin's setup, which Cygwin did not sign.
+    $run = Invoke-Case -Dir $dir -File 'LFTP4WIN-updater.cmd' -InputFile $answers
+    $fetched = @($run.Calls | Where-Object { $_ -like 'curl*' })
+    Test-That 'updater: does not run a setup program that Cygwin did not sign' { $run.Exit -eq 1 -and $fetched -and -not $run.Setup }
+    Test-That 'updater: says why, and deletes it' { $run.Text -match 'not signed' -and -not (Get-ChildItem -LiteralPath "$dir\system\tmp" -Filter 'setup*') }
+    Test-That 'updater: curl skips the user''s settings, and takes HTTPS and no error page' {
+      $fetched -and -not ($fetched -notlike "curl`t-q`t*") -and -not ($fetched -notlike "*`t--proto`t=https`t*") -and -not ($fetched -cnotmatch "`t-f\w*`t")
+    }
+
+    # -----------------------------------------------------------------------
+    Write-Host ''
+    Write-Host '== What is the user''s'
+    $dir = New-Case -Folder 'mine'
+    New-Item -ItemType Directory -Path "$dir\docs", "$dir\system", "$work\kept" -Force | Out-Null
+    foreach ($file in "$dir\README.md", "$dir\LICENSE.txt", "$dir\docs\mine.txt", "$work\kept\mine.txt") { Set-Content -LiteralPath $file -Value 'mine' }
+    New-Item -ItemType Junction -Path "$dir\system\.pkg-cache" -Target "$work\kept" | Out-Null
+    $run = Invoke-Case -Dir $dir -CoreUrl $skeleton
+    foreach ($file in 'README.md', 'LICENSE.txt', 'docs\mine.txt') {
+      Test-That "mine: $file is still there" { $run.Exit -eq 0 -and (Get-Content -LiteralPath "$dir\$file") -eq 'mine' }
+    }
+    Test-That 'mine: a folder that the package cache is a link to is not emptied' {
+      (Get-Content -LiteralPath "$work\kept\mine.txt") -eq 'mine' -and -not (Test-Path -LiteralPath "$dir\system\.pkg-cache")
+    }
+
+    # -----------------------------------------------------------------------
+    Write-Host ''
+    Write-Host '== A skeleton that is not one'
+    $top = 'LFTP4WIN-CORE-master'
+    $bad = [ordered]@{}
+    $bad['a page that says 404'] = Join-Path $work 'page.zip'
+    [IO.File]::WriteAllText($bad['a page that says 404'], '404: Not Found')
+    $bad['half a zip'] = Join-Path $work 'half.zip'
+    $whole = [IO.File]::ReadAllBytes(([Uri]$skeleton).LocalPath)
+    [IO.File]::WriteAllBytes($bad['half a zip'], $whole[0..([int]($whole.Length / 2))])
+    $entries = [ordered]@{
+      'two top folders'             = @{ 'other/evil.txt' = 'x' }
+      'a file beside the folder'    = @{ 'evil.txt' = 'x' }
+      'a path up'                   = @{ "$top/../../evil.txt" = 'x' }
+      'a path up with backslashes'  = @{ "$top/..\..\evil.txt" = 'x' }
+      'a path from the root'        = @{ '/evil.txt' = 'x' }
+      'a path with a drive'         = @{ "$top/C:/evil.txt" = 'x' }
+      'a file stream'               = @{ "$top/home/.bashrc:evil" = 'x' }
+      'a link'                      = [ordered]@{ "link:$top/home/out" = '../..'; "$top/home/out/evil.txt" = 'x' }
+    }
+    foreach ($name in $entries.Keys) { $bad[$name] = ([Uri](New-Skeleton -Name ($name -replace ' ', '-') -More $entries[$name])).LocalPath }
+    # One name in the list at the end of the zip, which is what .NET reads, and another in front of the file itself.
+    $bad['two names for one file'] = Join-Path $work 'names.zip'
+    $bytes = [IO.File]::ReadAllBytes(([Uri](New-Skeleton -Name 'names-source' -More @{ "$top/aa/aa/evil.txt" = 'x' })).LocalPath)
+    $at = $latin1.GetString($bytes).IndexOf("$top/aa/aa/evil.txt") + $top.Length + 1
+    foreach ($i in 0, 1, 3, 4) { $bytes[$at + $i] = 0x2E }
+    [IO.File]::WriteAllBytes($bad['two names for one file'], $bytes)
+
+    $number = 0
+    foreach ($name in $bad.Keys) {
+      $number++
+      $dir = New-Case -Folder "bad\$number"
+      $run = Invoke-Case -Dir $dir -CoreUrl ([Uri]$bad[$name]).AbsoluteUri
+      if ($name -eq 'two names for one file') {
+        # Which of the two is used is for the program that unpacks it. Neither may leave the folder.
+        Test-That "bad zip, ${name}: nothing leaves the folder" { -not (Get-ChildItem -LiteralPath $work -Filter 'evil.txt' -Recurse | Where-Object { $_.FullName -notlike "$dir\aa\*" }) }
+        continue
+      }
+      Test-That "bad zip, ${name}: stops before Cygwin's setup" { $run.Exit -eq 1 -and -not $run.Setup -and $run.Text -match 'FAILED' }
+      Test-That "bad zip, ${name}: unpacks nothing and leaves no zip" { -not (Test-Path -LiteralPath "$dir\home") -and -not (Get-ChildItem -LiteralPath "$dir\system\tmp" -Force) }
+    }
+    Test-That 'bad zips: nothing was written outside' {
+      -not (Get-ChildItem -LiteralPath $work -Filter 'evil.txt' -Recurse | Where-Object { $_.FullName -notlike "*\bad\$number\aa\*" })
+    }
+    # The same, seen by the program that unpacks it, for what .NET reads another way.
+    $dir = New-Case -Folder 'late'
+    $text = $latin1.GetString([IO.File]::ReadAllBytes("$dir\LFTP4WIN-installer.cmd"))
+    $text = $text.Insert($text.LastIndexOf("`r`ntry {`r`n"), "`r`nfunction Assert-CoreArchive { }")
+    [IO.File]::WriteAllBytes("$dir\LFTP4WIN-installer.cmd", $latin1.GetBytes($text))
+    foreach ($name in 'a path up', 'a path up with backslashes', 'a link', 'a file stream', 'two top folders') {
+      $run = Invoke-Case -Dir $dir -CoreUrl ([Uri]$bad[$name]).AbsoluteUri
+      Test-That "bad zip, ${name}: stops again before it is unpacked" { $run.Exit -eq 1 -and $run.Setup -and -not (Test-Path -LiteralPath "$dir\home") }
+    }
+  }
+
+  exit [int]((Complete-Checks) -gt 0)
+} finally {
+  if (-not $env:LFTP4WIN_KEEP_FEATURES) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
+}

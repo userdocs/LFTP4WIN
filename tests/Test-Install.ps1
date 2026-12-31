@@ -5,8 +5,8 @@
 
 .DESCRIPTION
   Does a real install (Cygwin plus the LFTP4WIN-CORE skeleton), runs the first
-  start step the launchers run, and checks that what the installer and the
-  skeleton expect from each other is in place. It also fails when anything
+  start step the launchers run, updates it with its own updater, and checks that
+  what the installer and the skeleton expect from each other is in place. It also fails when anything
   outside the install folder changed: the registry, environment variables,
   scheduled tasks, shortcuts or known files in the user's profile. Outside.ps1
   says exactly what is watched. The registry values the install did write are
@@ -29,8 +29,8 @@
   https://github.com/userdocs/LFTP4WIN-CORE/archive/some-branch.zip
 
 .PARAMETER InstallDir
-  An empty or missing folder to install into. Defaults to a new temp folder.
-  Avoid spaces in the path.
+  An empty or missing folder to install into. Defaults to a new temp folder, with
+  spaces in its name.
 
 .PARAMETER Keep
   Keep the install folder when every check passes. It is always kept when a
@@ -71,7 +71,7 @@ $outsideBefore = $null
 $installRoots = @()
 
 try {
-  if (-not $InstallDir) { $InstallDir = Join-Path $tempRoot "lftp4win-test-$runId" }
+  if (-not $InstallDir) { $InstallDir = Join-Path $tempRoot "lftp4win test $runId" }
   $InstallDir = New-InstallFolder -Path $InstallDir
 
   # Taken with the lock held, so that no other install test is in it.
@@ -182,10 +182,9 @@ try {
   Write-Host ''
   Write-Host '== Files the installer generates'
   foreach ($file in 'LFTP4WIN-terminal.cmd', 'LFTP4WIN-updater.cmd', 'system\portable-init.sh') {
-    Test-That "generated: $file" { (Get-Item -LiteralPath (Get-InstallPath $file)).Length -gt 0 }
-  }
-  Test-That 'portable-init.sh has unix line endings' {
-    [IO.File]::ReadAllBytes((Get-InstallPath 'system\portable-init.sh')) -notcontains 13
+    Test-That "as in tests/golden: $file" {
+      (Get-FileHash -LiteralPath (Get-InstallPath $file)).Hash -eq (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot "golden\$(Split-Path $file -Leaf)")).Hash
+    }
   }
   Test-That 'the updater keeps Cygwin setup out of the registry' {
     (Get-Content -LiteralPath (Get-InstallPath 'LFTP4WIN-updater.cmd') -Raw) -match '--no-write-registry \^'
@@ -244,8 +243,32 @@ try {
     Test-That 'passwd still maps the user to LFTP4WIN' {
       (Get-Content -LiteralPath (Get-InstallPath 'system\etc\passwd') -TotalCount 1) -like 'LFTP4WIN:*'
     }
-    Test-That 'apt-cyg downloaded to ~/bin' {
-      (Get-Content -LiteralPath (Get-InstallPath 'home\bin\apt-cyg') -TotalCount 1) -like '#!*'
+    $aptCyg = Get-InstallPath 'home\bin\apt-cyg'
+    $aptCygHash = '28e99c11f6e50390d3e0d3b774c46b80d586b61695b9ec08e0edd957de7ea0f6'
+    Test-That 'apt-cyg in ~/bin is the version that was looked at' { (Get-FileHash -LiteralPath $aptCyg).Hash -eq $aptCygHash }
+
+    [IO.File]::WriteAllText($aptCyg, '# mine')
+    Invoke-InstalledBash '-li', (Get-InstallPath 'system\portable-init.sh') | Out-Host
+    Test-That 'a later start leaves apt-cyg alone' { [IO.File]::ReadAllText($aptCyg) -eq '# mine' }
+
+    # The start script again, but expecting another apt-cyg and with a skeleton that is not there.
+    Remove-Item -LiteralPath $aptCyg
+    $altered = Get-InstallPath 'system\tmp\altered-init.sh'
+    $noCore = $false
+    try {
+      Copy-Replaced -Source (Get-InstallPath 'system\portable-init.sh') -Destination $altered -Old $aptCygHash -New ('0' * 64)
+      Copy-Replaced -Source $altered -Destination $altered -Old 'LFTP4WIN-CORE/archive/master.zip' -New 'LFTP4WIN-CORE/archive/no-such-branch.zip'
+      $env:CORE_UPDATE = 'yes'
+      $said = (Invoke-InstalledBash '-lc', "source '/tmp/altered-init.sh' 2>&1") -join "`n"
+      $noCore = $said -match 'could not be downloaded'
+    } catch {
+      Write-Host "       $($_.Exception.Message)"
+    } finally {
+      Remove-Item -LiteralPath Env:CORE_UPDATE, $altered -ErrorAction SilentlyContinue
+    }
+    Test-That 'an apt-cyg that is another file is not kept' { $noCore -and -not (Get-ChildItem -LiteralPath (Split-Path $aptCyg) -Force) }
+    Test-That 'a skeleton that is not there changes nothing' {
+      $noCore -and (Test-Path -LiteralPath (Get-InstallPath 'system\etc\lftp.conf')) -and -not (Get-ChildItem -LiteralPath $InstallDir -Filter 'lftp4win_core.zip' -Recurse)
     }
 
     $lftpVersion = (Invoke-InstalledBash '-lc', 'lftp --version') -join "`n"
@@ -254,6 +277,23 @@ try {
   } else {
     Test-That 'bash is there to run the first start' { $false }
   }
+
+  Write-Host ''
+  Write-Host '== Updater'
+  # Update Cygwin, without its package manager, and the skeleton to what is on GitHub.
+  $answers = Join-Path $tempRoot "lftp4win-answers-$runId.txt"
+  $updateLog = Join-Path $tempRoot "lftp4win-update-$runId.log"
+  [IO.File]::WriteAllText($answers, "y`r`nn`r`nn`r`n")
+  $updateStarted = Get-Date
+  $update = Invoke-Batch -Folder $InstallDir -Log $updateLog -Line ".\LFTP4WIN-updater.cmd < `"$answers`"" -TimeoutSeconds 1200
+  Test-That 'the updater ends with exit code 0' { $update.Exit -eq 0 -and $update.Text -match 'update completed successfully' }
+  Test-That 'the updater finds the setup program signed by Cygwin' { $update.Text -match 'signed by Cygwin' }
+  Test-That 'the updater leaves no setup program' { -not (Get-ChildItem -LiteralPath (Get-InstallPath 'system\tmp') -Filter 'setup*' -Force) }
+  Test-That 'the updater unpacked the skeleton' { (Get-Item -LiteralPath (Get-InstallPath 'system\.core-installed')).LastWriteTime -ge $updateStarted.AddSeconds(-2) }
+  $lftpVersion = (Invoke-InstalledBash '-lc', 'lftp --version') -join "`n"
+  Test-That 'lftp runs after the update' { $lftpVersion -match 'LFTP' }
+  if ($update.Exit -ne 0) { ($update.Text -split '\r?\n') | Select-Object -Last 25 | ForEach-Object { Write-Host "       $_" } }
+  Remove-Item -LiteralPath $answers, $updateLog -ErrorAction SilentlyContinue
 
   Write-Host ''
   Write-Host '== Nothing changed outside the folder'

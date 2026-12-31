@@ -1,3 +1,4 @@
+<# :
 @echo off
 
 :: Copyright 2023 by userdocs and contributors for LFTP4WIN installer derived from https://github.com/vegardit/cygwin-portable-installer
@@ -24,10 +25,18 @@
 :: This provides a a fully functional Cygwin portable platform for use with the LFTP4WIN project.
 :: Environment customization is no longer designed to be fully self contained and is partially provided via the LFTP4WIN-CORE
 :: There are still some critical configuration options available below for the installation.
-:: if executed with "--debug" print all executed commands
-for %%a in (%*) do (
-  if [%%~a]==[--debug] echo on
-)
+
+:: HOW THIS FILE WORKS
+:: ===================
+:: It is a batch file and a PowerShell script at once. cmd runs this first part, which holds the settings and starts
+:: PowerShell. PowerShell takes this part for a comment and runs the rest. It works with the Windows PowerShell 5.1
+:: that is part of Windows, and with PowerShell 7 where 5.1 is gone.
+::
+:: If started with "--debug" it shows every command it runs.
+
+setlocal enableextensions disabledelayedexpansion
+set "LFTP4WIN_DEBUG="
+for %%a in (%*) do if /i "%%~a"=="--debug" set "LFTP4WIN_DEBUG=yes"
 
 :: ============================================================================================================
 :: CONFIG CUSTOMIZATION START
@@ -57,12 +66,6 @@ if not defined LFTP4WIN_CORE_URL set LFTP4WIN_CORE_URL=https://github.com/userdo
 :: change the URL to the closest mirror https://cygwin.com/mirrors.html
 set CYGWIN_MIRROR=https://www.mirrorservice.org/sites/sourceware.org/pub/cygwin/
 
-:: one of: auto,64,32 - specifies if 32 or 64 bit version should be installed or automatically detected based on current OS architecture
-set CYGWIN_ARCH=auto
-
-:: add more path if required, but at the cost of runtime performance (e.g. slower forks)
-set CYGWIN_PATH=""
-
 :: if set to 'yes' the local package cache created by cygwin setup will be deleted after installation/update
 set DELETE_CYGWIN_PACKAGE_CACHE=yes
 
@@ -70,576 +73,808 @@ set DELETE_CYGWIN_PACKAGE_CACHE=yes
 :: CONFIG CUSTOMIZATION END
 :: ============================================================================================================
 
+set "LFTP4WIN_SELF=%~f0"
+
+:: Windows PowerShell cannot load its own modules when PowerShell 7 started this file and left this set.
+set "PSModulePath="
+
+:: By full path, so that a program of that name in this folder is never run in its place.
+set "LFTP4WIN_POWERSHELL=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
+if not exist "%LFTP4WIN_POWERSHELL%" set "LFTP4WIN_POWERSHELL=%ProgramFiles%\PowerShell\7\pwsh.exe"
+if not exist "%LFTP4WIN_POWERSHELL%" set "LFTP4WIN_POWERSHELL=%LOCALAPPDATA%\Microsoft\WindowsApps\pwsh.exe"
+
+:: One block, so that cmd has read all it needs before anything is installed.
+:: Set LFTP4WIN_UNATTENDED in the environment to skip the closing pause, for automated runs with no console.
+(
+  if exist "%LFTP4WIN_POWERSHELL%" (
+    "%LFTP4WIN_POWERSHELL%" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create([IO.File]::ReadAllText($env:LFTP4WIN_SELF)))"
+  ) else (
+    echo PowerShell was not found. Install PowerShell 7 from https://aka.ms/powershell and start this file again.
+    "%SystemRoot%\System32\cmd.exe" /d /c exit 1
+  )
+  call set "LFTP4WIN_EXIT=%%errorlevel%%"
+  if not defined LFTP4WIN_UNATTENDED "%SystemRoot%\System32\timeout.exe" /T 60
+  call exit /b %%LFTP4WIN_EXIT%%
+)
+#>
+
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+
+function Write-Title {
+  param([string]$Text)
+  $line = '#' * 59
+  Write-Host "`n$line`n# $Text`n$line`n"
+}
+
+# Gives the address a server sends us on to, which must be HTTPS like the one before.
+function Get-NextAddress {
+  param([Uri]$From, [string]$Location)
+  if (-not $Location) { throw "$From leads nowhere." }
+  $next = New-Object Uri $From, $Location
+  if ($next.Scheme -ne 'https') { throw "$From leads to $next, which is not an HTTPS address." }
+  $next
+}
+
+function New-WebClient {
+  Add-Type -AssemblyName System.Net.Http
+  $handler = New-Object Net.Http.HttpClientHandler
+  # Windows PowerShell would follow a redirect from HTTPS to HTTP.
+  $handler.AllowAutoRedirect = $false
+  if ($env:PROXY_HOST) { $handler.Proxy = New-Object Net.WebProxy "http://${env:PROXY_HOST}:$env:PROXY_PORT" }
+  # TLS 1.2, and 1.3 where Windows has it: from Windows 11 and Server 2022.
+  $tls = 3072
+  if ([Environment]::OSVersion.Version.Build -ge 20348) { $tls += 12288 }
+  if ($PSVersionTable.PSVersion.Major -gt 5) { $handler.SslProtocols = $tls } else { [Net.ServicePointManager]::SecurityProtocol = $tls }
+  $client = New-Object Net.Http.HttpClient $handler
+  $client.Timeout = [TimeSpan]::FromSeconds(60)
+  $client.DefaultRequestHeaders.UserAgent.ParseAdd('LFTP4WIN-installer')
+  $client
+}
+
+function Receive-File {
+  param([Uri]$Uri, [string]$Destination)
+  $client = New-WebClient
+  try {
+    for ($step = 0; $step -le 5; $step++) {
+      $response = $client.GetAsync($Uri, [Net.Http.HttpCompletionOption]::ResponseHeadersRead).GetAwaiter().GetResult()
+      $status = [int]$response.StatusCode
+      if ($status -notin 301, 302, 303, 307, 308) { break }
+      $Uri = Get-NextAddress -From $Uri -Location "$($response.Headers.Location)"
+      $response.Dispose()
+    }
+    if ($status -ne 200) { throw "$Uri answers with $status $($response.ReasonPhrase)." }
+    $target = [IO.File]::Create($Destination)
+    try {
+      $copy = $response.Content.CopyToAsync($target)
+      $before = -1
+      while (-not $copy.Wait(60000)) {
+        if ($target.Position -eq $before) { throw "$Uri stopped sending." }
+        $before = $target.Position
+      }
+    } finally {
+      $target.Dispose()
+    }
+  } finally {
+    $client.Dispose()
+  }
+}
+
+# Puts what an HTTPS address holds into a file, or leaves no file and fails.
+function Save-Download {
+  param([Uri]$Uri, [string]$Destination, [switch]$AllowFile)
+  Write-Host "Downloading $Uri"
+  [IO.File]::Delete($Destination)
+  if ($AllowFile -and $Uri.IsFile) {
+    [IO.File]::Copy($Uri.LocalPath, $Destination)
+    return
+  }
+  if ($Uri.Scheme -ne 'https') { throw "$Uri is not an HTTPS address." }
+  for ($attempt = 1; $attempt -le 3; $attempt++) {
+    try {
+      Receive-File -Uri $Uri -Destination $Destination
+      return
+    } catch {
+      [IO.File]::Delete($Destination)
+      if ($attempt -eq 3) { throw }
+      Write-Host "  $($_.Exception.GetBaseException().Message) Trying again."
+      Start-Sleep -Seconds 2
+    }
+  }
+}
+
+# Whether a file has a signature, in the OpenPGP format of gpg, made with the key that signs Cygwin's setup.
+function Test-CygwinSignature {
+  param([IO.Stream]$File, [byte[]]$Signature)
+  # Cygwin <cygwin@cygwin.com>, RSA, 2020-02-27, 56405CF6FCC81574682A5D561A698DE9E2E56300
+  # From https://cygwin.com/key/pubring.asc
+  $key = New-Object Security.Cryptography.RSAParameters
+  $key.Exponent = 1, 0, 1
+  $key.Modulus = [Convert]::FromBase64String(@"
+1EPH90fI99GAHdLMcmb75ih2F20MfNDqvrJaQ7Id0S/ot+kxB0lU0VSpdC3MjEhay/XMiASaVT5enNv/3+h8FYpPke0YtTz8x6rU
+DD3pK7gBj+xIEZwY+WbPCLJnmdPbR+ny6CKM5byINmbZFV52J12SH/mxWtZNgEJvxDE84/TVXSnDCyrMK2xDB4BQIQeB1NlB/NMe
+YFxOZQ7c58/t7XgxdrtEmHt5PepptPK1H6wh/Mc0styoRmVu5Bg138S+AscjtyqK1qxd9XfIdLANLi3n7ZNEqvmDN7jvE2DZgL1/
+2Jr73EHMiBCJ9hsp4tU2bwiePUdBRfuEO43he2qpSQjWheuthey9if8MtkrEWpzEObrtlQofiZWfV9NttnKd1H+s5wSX7c5JAkSz
+Viw3BrC/bah8qLn5X1C98Cmm3BcFV3m5LK5NTc9s8eoagkpT8c5NoD9Ez18M/LsMqNEkDqfa9WV+ugi+BFoqrz3SOA5NWJyZOZAx
+yhRYFmBmY47KbbOAVsA4KYpB43M4HCmNzxgfDkQoRAzn1wlO/q64EbmPoykuO/yAHF7Pnb8RGrvcAg5XBNVPT9kGXMN2OHw+0fGD
+HhzTIRuyOd7k6yBmRleOIMn9WZUayOBCt49wBMB7j7M1rFeI6YAZV4tUgQslOreYA4xzUQpsb6XZ6exuqVM=
+"@)
+  $rsa = [Security.Cryptography.RSA]::Create()
+  $rsa.ImportParameters($key)
+
+  # The file can have more than one, one after the other: https://www.rfc-editor.org/rfc/rfc9580#section-4.2
+  $at = 0
+  while ($at + 3 -lt $Signature.Length) {
+    $head = $Signature[$at]
+    if ($head -band 0x40) {
+      $tag = $head -band 0x3F
+      $length = [int]$Signature[$at + 1]
+      $at += 2
+      if ($length -gt 191) {
+        if ($length -gt 223) { return $false }
+        $length = ($length - 192) * 256 + $Signature[$at] + 192
+        $at += 1
+      }
+    } else {
+      $tag = ($head -shr 2) -band 0x0F
+      $length = [int]$Signature[$at + 1]
+      $at += 2
+      if (($head -band 3) -eq 1) {
+        $length = $length * 256 + $Signature[$at]
+        $at += 1
+      } elseif ($head -band 3) {
+        return $false
+      }
+    }
+    if ($length -lt 10 -or $at + $length -gt $Signature.Length) { return $false }
+    $packet = [byte[]]$Signature[$at..($at + $length - 1)]
+    $at += $length
+
+    # A signature, version 4, of a file, with RSA: https://www.rfc-editor.org/rfc/rfc9580#section-5.2.3
+    if ($tag -ne 2 -or $packet[0] -ne 4 -or $packet[1] -ne 0 -or $packet[2] -ne 1) { continue }
+    $hashName = switch ($packet[3]) { 8 { 'SHA256' } 9 { 'SHA384' } 10 { 'SHA512' } }
+    if (-not $hashName) { continue }
+    $signedEnd = 6 + 256 * $packet[4] + $packet[5]
+    $numberAt = $signedEnd + 2 + 256 * $packet[$signedEnd] + $packet[$signedEnd + 1] + 2
+    $bits = 256 * $packet[$numberAt] + $packet[$numberAt + 1]
+    $number = [byte[]]@($packet | Select-Object -Skip ($numberAt + 2))
+    if ($number.Length -ne [Math]::Ceiling($bits / 8) -or $number.Length -gt $key.Modulus.Length) { continue }
+    $number = [byte[]](@(0) * ($key.Modulus.Length - $number.Length) + $number)
+
+    # What is signed is the file, then the start of the packet, then how long that start is.
+    $signed = New-Object IO.MemoryStream
+    $File.Position = 0
+    $File.CopyTo($signed)
+    $signed.Write($packet, 0, $signedEnd)
+    $signed.Write([byte[]](4, 255, 0, 0, ($signedEnd -shr 8), ($signedEnd -band 255)), 0, 6)
+    $signed.Position = 0
+    $hash = [Security.Cryptography.HashAlgorithm]::Create($hashName).ComputeHash($signed)
+    if ($rsa.VerifyHash($hash, $number, $hashName, [Security.Cryptography.RSASignaturePadding]::Pkcs1)) { return $true }
+  }
+  $false
+}
+
+# Gives Cygwin's setup program as an open file. Nobody can change it until it is closed.
+function Get-CygwinSetup {
+  param([string]$Folder)
+  $file = Join-Path $Folder 'setup-x86_64.exe'
+  Save-Download -Uri 'https://cygwin.com/setup-x86_64.exe' -Destination $file
+  Save-Download -Uri 'https://cygwin.com/setup-x86_64.exe.sig' -Destination "$file.sig"
+  $setup = [IO.File]::Open($file, 'Open', 'Read', 'Read')
+  $good = $false
+  try {
+    $good = Test-CygwinSignature -File $setup -Signature ([IO.File]::ReadAllBytes("$file.sig"))
+  } finally {
+    [IO.File]::Delete("$file.sig")
+    if (-not $good) {
+      $setup.Dispose()
+      [IO.File]::Delete($file)
+    }
+  }
+  if (-not $good) {
+    throw "Cygwin's setup program is not signed with the key this installer knows, so it was not run. Get the newest installer from https://github.com/userdocs/LFTP4WIN and try again."
+  }
+  Write-Host "  Signed by Cygwin."
+  $setup
+}
+
+# Gives the one folder that every name in the zip is in. Fails when a name could end up anywhere else.
+function Get-CoreFolder {
+  param([string[]]$Name)
+  $top = "$($Name | Select-Object -First 1)".Split('/')[0]
+  if ($top -notmatch '^\w[\w.-]*$') { throw 'The skeleton is not in a folder of its own.' }
+  foreach ($item in $Name) {
+    if (-not $item.StartsWith("$top/", [StringComparison]::Ordinal)) { throw "The skeleton has more than one folder at its top: $item" }
+    # What Windows does not allow, a backslash and a drive among them, and a name of only dots.
+    if ($item -match '[\x00-\x1F\\:*?"<>|]' -or $item -match '/\.[. ]*(/|$)') { throw "The skeleton has a name that is not allowed: $item" }
+  }
+  if (-not ($Name -clike "$top/system/*")) { throw "The skeleton has no folder named system." }
+  $top
+}
+
+# Looks at the zip before anything is installed.
+function Assert-CoreArchive {
+  param([IO.Stream]$Archive)
+  Add-Type -AssemblyName System.IO.Compression
+  try {
+    $zip = New-Object IO.Compression.ZipArchive $Archive, 'Read', $true
+    $entries = @($zip.Entries)
+  } catch {
+    throw 'The download of the skeleton is not a zip, or not all of it.'
+  }
+  $null = Get-CoreFolder -Name $entries.FullName
+  foreach ($entry in $entries) {
+    # The kind of file as Unix has it: 0xA is a link.
+    if ((($entry.ExternalAttributes -shr 28) -band 0xF) -eq 0xA) { throw "The skeleton has a link in it: $($entry.FullName)" }
+  }
+}
+
+# Gives the skeleton as an open file. Nobody can change it until it is closed.
+function Get-CoreArchive {
+  param([Uri]$Uri, [string]$Folder)
+  $file = Join-Path $Folder 'lftp4win_core.zip'
+  Save-Download -Uri $Uri -Destination $file -AllowFile
+  $archive = [IO.File]::Open($file, 'Open', 'Read', 'Read')
+  try {
+    Assert-CoreArchive -Archive $archive
+  } catch {
+    $archive.Dispose()
+    throw
+  }
+  $archive
+}
+# Runs a program and waits for it. With -PassOutput, gives what it wrote.
+function Invoke-Program {
+  param([string]$FilePath, [string[]]$Argument, [switch]$PassOutput)
+  $start = New-Object Diagnostics.ProcessStartInfo
+  $start.FileName = $FilePath
+  # Every word in quotes, with the quotes and the last backslashes in it doubled as Windows programs expect.
+  $start.Arguments = ($Argument | ForEach-Object { '"' + ($_ -replace '(\\*)"', '$1$1\"' -replace '(\\+)$', '$1$1') + '"' }) -join ' '
+  $start.UseShellExecute = $false
+  $start.WorkingDirectory = $env:LFTP4WIN_BASE
+  if ($PassOutput) {
+    $start.RedirectStandardOutput = $true
+    $start.StandardOutputEncoding = New-Object Text.UTF8Encoding $false
+  }
+  $process = [Diagnostics.Process]::Start($start)
+  if ($PassOutput) { $process.StandardOutput.ReadToEnd() }
+  $process.WaitForExit()
+  if ($process.ExitCode -ne 0) { throw "$(Split-Path $FilePath -Leaf) failed with exit code $($process.ExitCode)." }
+}
+
+function Write-TextFile {
+  param([string]$Path, [string]$Text, [string]$NewLine)
+  [IO.File]::WriteAllText($Path, (($Text -replace '\r?\n', $NewLine) + $NewLine), (New-Object Text.UTF8Encoding $false))
+}
+
+function Install-Cygwin {
+  param([IO.FileStream]$Setup, [string]$Root)
+  # The options: https://cygwin.com/faq/faq.html#faq.setup.cli
+  $argument = @(
+    '--no-admin'
+    '--site', $env:CYGWIN_MIRROR
+    '--root', $Root
+    '--local-package-dir', "$Root\.pkg-cache"
+    '--no-shortcuts'
+    '--no-desktop'
+    '--delete-orphans'
+    '--upgrade-also'
+    '--no-replaceonreboot'
+    '--no-write-registry'
+    '--quiet-mode'
+    '--packages', $env:CYGWIN_PACKAGES
+  )
+  if ($env:CYGWIN_PACKET_MANAGER -eq 'yes') { $argument += '--package-manager' }
+  if ($env:PROXY_HOST) { $argument += '--proxy', "${env:PROXY_HOST}:$env:PROXY_PORT" }
+  Invoke-Program -FilePath $Setup.Name -Argument $argument
+}
+
+# Makes the Windows user a Cygwin user with the name chosen and the home folder here.
+function Set-CygwinAccount {
+  param([string]$Root, [string]$HomeFolder)
+  Write-TextFile -Path "$Root\etc\fstab" -NewLine "`n" -Text @'
+# /etc/fstab
+# IMPORTANT: this files is recreated on each start by LFTP4WIN-terminal.cmd
+#
+#    This file is read once by the first process in a Cygwin process tree.
+#    To pick up changes, restart all Cygwin processes.  For a description
+#    see https://cygwin.com/cygwin-ug-net/using.html#mount-table
+#
+none /cygdrive cygdrive binary,noacl,posix=0,sparse,user 0 0
+'@
+  $group = Invoke-Program -FilePath "$Root\bin\mkgroup.exe" -Argument '-c' -PassOutput
+  Write-TextFile -Path "$Root\etc\group" -Text $group.TrimEnd() -NewLine "`n"
+  $user = (Invoke-Program -FilePath "$Root\bin\mkpasswd.exe" -Argument '-c' -PassOutput).Split(':')
+  $homePath = (Invoke-Program -FilePath "$Root\bin\cygpath.exe" -Argument '-u', $HomeFolder -PassOutput).TrimEnd()
+  Write-TextFile -Path "$Root\etc\passwd" -Text "${env:USERNAME}:*:1001:$($user[3]):$($user[4]):${homePath}:/bin/bash" -NewLine "`n"
+  # Fix a symlink bug in Cygwin.
+  Invoke-Program -FilePath "$Root\bin\ln.exe" -Argument '-fsn', '../usr/share/terminfo', '/lib/terminfo'
+}
+
+# Unpacks the skeleton over the install, without what is there for GitHub only.
+function Expand-Core {
+  param([IO.FileStream]$Archive, [string]$Root, [string]$Destination)
+  $bsdtar = "$Root\bin\bsdtar.exe"
+  # Again, as the program that unpacks it sees it. That one may read the zip another way.
+  $list = { param($Option) @((Invoke-Program -FilePath $bsdtar -Argument $Option, $Archive.Name -PassOutput) -split '\r?\n' -ne '') }
+  $top = Get-CoreFolder -Name (& $list '-tf')
+  $other = @(& $list '-tvf') -notmatch '^[-d]'
+  if ($other) { throw "The skeleton has something in it that is no file and no folder: $($other[0])" }
+  $argument = @('-xmf', $Archive.Name, '--strip-components=1')
+  foreach ($name in '.gitattributes', 'README.md', 'LICENSE.txt', 'docs') { $argument += '--exclude', "$top/$name" }
+  Invoke-Program -FilePath $bsdtar -Argument ($argument + '-C', $Destination)
+  [IO.File]::WriteAllText("$Root\.core-installed", '')
+}
+
+# The updater checks Cygwin's setup too, with the function above. It is copied to its end, where cmd never gets to.
+function Get-UpdaterText {
+  $check = @'
+# POWERSHELL PART
+$ErrorActionPreference = 'Stop'
+function Test-CygwinSignature {{CHECK}}
+$setup = [IO.File]::OpenRead($env:LFTP4WIN_SETUP)
+$good = Test-CygwinSignature -File $setup -Signature ([IO.File]::ReadAllBytes("${env:LFTP4WIN_SETUP}.sig"))
+$setup.Dispose()
+exit [int](-not $good)
+'@.Replace('{CHECK}', ${function:Test-CygwinSignature})
+  @'
+@echo off
+setlocal enabledelayedexpansion
+title LFTP4WIN Updater
+
+REM =====================================================
+REM LFTP4WIN Portable Update Utility
+REM Version: 2.0
+REM =====================================================
+
+REM Define constants and environment variables
+set "LFTP4WIN_BASE=%~dp0"
+set "LFTP4WIN_ROOT=%~dp0system"
+set "INSTALL_TEMP=%~dp0system\tmp"
+
+set "CYGWIN_SETUP_EXE=setup-x86_64.exe"
+set "CORE_UPDATE=no"
+set "PATH=%LFTP4WIN_ROOT%\bin"
+set "USERNAME={USERNAME}"
+set "HOME=%LFTP4WIN_BASE%home"
+set "GROUP=None"
+set "GRP="
+set "SHELL=/bin/bash"
+
+REM Download configuration
+set "CURL_TIMEOUT=60"
+set "MAX_RETRIES=3"
+
+REM Validate environment before starting
+call :validate_environment || goto :fail
+
+REM Ensure required directories exist
+if not exist "%INSTALL_TEMP%" (
+    echo Creating temporary directory: %INSTALL_TEMP%
+    mkdir "%INSTALL_TEMP%" || (
+        echo Error: Failed to create temporary directory
+        goto :fail
+    )
+)
+
+REM Set download URLs as variables for easier maintenance
+set "CYGWIN_URL=https://cygwin.com/setup-x86_64.exe"
+set "CYGWIN_MIRROR_PRIMARY=https://www.mirrorservice.org/sites/sourceware.org/pub/cygwin/"
+set "CYGWIN_MIRROR_FALLBACK=https://mirrors.kernel.org/sourceware/cygwin/"
+set "CORE_REQS_URL=https://raw.githubusercontent.com/userdocs/LFTP4WIN-CORE/master/system/.core-update-requirements"
+set "INSTALLER_URL=https://raw.githubusercontent.com/userdocs/LFTP4WIN/master/LFTP4WIN-installer.cmd"
+
+echo =====================================================
+echo           LFTP4WIN Portable Update Utility
+echo =====================================================
 echo.
-echo ###########################################################
-echo # Installing [Cygwin Portable]
-echo ###########################################################
+set /p "REPLY=Update Cygwin? [y/n] (default is [y]): " || set "REPLY=y"
 echo.
+
+set "PACKETMANAGER="
+if /i "%REPLY%"=="y" (
+    set /p "PACKETMANAGER=Open Cygwin package manager? [y/n] (default is [n]): " || set "PACKETMANAGER=n"
+    echo.
+    if /i "!PACKETMANAGER!"=="y" (
+        set "PACKETMANAGER=--package-manager"
+    ) else (
+        set "PACKETMANAGER="
+    )
+)
+
+set /p "SKIPCORE=Skip downloading core files? [y/n] (default is [y]): " || set "SKIPCORE=y"
+echo.
+
+if /i "%REPLY%"=="y" (
+    echo =====================================================
+    echo Updating Cygwin for LFTP4WIN Portable
+    echo =====================================================
+    echo.
+    echo Downloading required files...
+
+    REM Download Cygwin Setup with retry logic
+    call :download_with_retry "%CYGWIN_URL%" "%INSTALL_TEMP%\%CYGWIN_SETUP_EXE%" "Cygwin Setup" || goto :fail
+    call :download_with_retry "%CYGWIN_URL%.sig" "%INSTALL_TEMP%\%CYGWIN_SETUP_EXE%.sig" "Cygwin Setup signature" || goto :fail
+    call :check_signature || goto :fail
+
+    REM Download core requirements with retry logic
+    call :download_with_retry "%CORE_REQS_URL%" "%INSTALL_TEMP%\.core-update-requirements" "Core requirements" || goto :fail
+
+    REM Read core update requirements
+    if exist "%INSTALL_TEMP%\.core-update-requirements" (
+        set /p C_U_R=<"%INSTALL_TEMP%\.core-update-requirements"
+    ) else (
+        echo Error: Core update requirements file not found.
+        goto :fail
+    )
+
+    echo.
+    echo Running Cygwin update...
+    echo This may take a while, please be patient.
+
+    REM Try primary mirror first, fallback to secondary if needed
+    call :run_cygwin_update "%CYGWIN_MIRROR_PRIMARY%" || (
+        echo Primary mirror failed, trying fallback mirror...
+        call :run_cygwin_update "%CYGWIN_MIRROR_FALLBACK%" || goto :fail
+    )
+
+    echo Cleaning up temporary files...
+    call :cleanup_files
+)
+
+if /i "%SKIPCORE%"=="n" (
+    echo.
+    echo =====================================================
+    echo Downloading and updating core files...
+    echo =====================================================
+
+    REM Download latest installer script with retry logic
+    call :download_with_retry "%INSTALLER_URL%" "%LFTP4WIN_BASE%\LFTP4WIN-installer.cmd" "Installer script" || goto :fail
+
+    echo Running portable initialization...
+    set CORE_UPDATE=yes
+    if exist "%LFTP4WIN_ROOT%\portable-init.sh" (
+        echo Executing portable-init.sh...
+        "%LFTP4WIN_ROOT%\bin\bash" -li "%LFTP4WIN_ROOT%\portable-init.sh" || (
+            echo Warning: portable-init.sh execution failed
+        )
+    ) else (
+        echo Warning: portable-init.sh not found, skipping initialization.
+    )
+)
+
+echo.
+echo =====================================================
+echo LFTP4WIN Portable update completed successfully!
+echo =====================================================
+echo.
+pause
+exit /b 0
+
+:fail
+echo.
+echo =====================================================
+echo            LFTP4WIN Portable update FAILED!
+echo =====================================================
+echo Please check the error messages above for details.
+echo.
+pause
+exit /b 1
+
+REM =====================================================
+REM Helper Functions
+REM =====================================================
+
+:validate_environment
+    echo Validating environment...
+
+    REM Check if LFTP4WIN_ROOT directory exists
+    if not exist "%LFTP4WIN_ROOT%" (
+        echo Error: LFTP4WIN system directory not found: %LFTP4WIN_ROOT%
+        exit /b 1
+    )
+
+    REM Check for curl executable
+    if not exist "%LFTP4WIN_ROOT%\bin\curl.exe" (
+        echo Error: curl.exe not found in %LFTP4WIN_ROOT%\bin
+        echo Please ensure LFTP4WIN is properly installed.
+        exit /b 1
+    )
+
+    echo Environment validation successful.
+    exit /b 0
+
+:download_with_retry
+    set "url=%~1"
+    set "output=%~2"
+    set "description=%~3"
+    set "retry_count=0"
+
+    :retry_download
+    if !retry_count! geq %MAX_RETRIES% (
+        echo Error: Failed to download !description! after %MAX_RETRIES% attempts.
+        exit /b 1
+    )
+
+    set /a retry_count+=1
+    echo Downloading !description! (attempt !retry_count!/%MAX_RETRIES%)...
+
+    "%LFTP4WIN_ROOT%\bin\curl.exe" -q -fsSL --proto =https --tlsv1.2 --connect-timeout %CURL_TIMEOUT% --max-time 300 "!url!" -o "!output!" && (
+        echo Successfully downloaded !description!
+        exit /b 0
+    ) || (
+        echo Download attempt !retry_count! failed for !description!
+        if !retry_count! lss %MAX_RETRIES% (
+            echo Retrying in 2 seconds...
+            timeout /t 2 /nobreak >nul
+        )
+        goto :retry_download
+    )
+
+REM Cygwin Setup is run only when it is signed with Cygwin's own key.
+REM PowerShell does the check, with the script at the end of this file.
+:check_signature
+    set "LFTP4WIN_UPDATER=%~f0"
+    set "LFTP4WIN_SETUP=%INSTALL_TEMP%\%CYGWIN_SETUP_EXE%"
+    set "PSModulePath="
+    set "LFTP4WIN_POWERSHELL=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
+    if not exist "%LFTP4WIN_POWERSHELL%" set "LFTP4WIN_POWERSHELL=%ProgramFiles%\PowerShell\7\pwsh.exe"
+    if not exist "%LFTP4WIN_POWERSHELL%" set "LFTP4WIN_POWERSHELL=%LOCALAPPDATA%\Microsoft\WindowsApps\pwsh.exe"
+
+    "%LFTP4WIN_POWERSHELL%" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create(([IO.File]::ReadAllText($env:LFTP4WIN_UPDATER) -split '# POWERSHELL PART\r?\n')[-1]))" || (
+        del /q "%LFTP4WIN_SETUP%" "%LFTP4WIN_SETUP%.sig" 2>nul
+        echo Error: Cygwin Setup is not signed with the key this updater knows, so it was not run.
+        echo Get the newest installer from https://github.com/userdocs/LFTP4WIN and run it in this folder.
+        exit /b 1
+    )
+    del /q "%LFTP4WIN_SETUP%.sig" 2>nul
+    echo Cygwin Setup is signed by Cygwin.
+    exit /b 0
+
+:run_cygwin_update
+    set "mirror_url=%~1"
+
+    "%INSTALL_TEMP%\%CYGWIN_SETUP_EXE%" --no-admin ^
+    --site "!mirror_url!" ^
+    --root "%LFTP4WIN_ROOT%" ^
+    --local-package-dir "%LFTP4WIN_ROOT%\.pkg-cache" ^
+    --no-shortcuts ^
+    --no-desktop ^
+    --delete-orphans ^
+    --upgrade-also ^
+    --no-replaceonreboot ^
+    --no-write-registry ^
+    --quiet-mode ^
+    --packages !C_U_R! %PACKETMANAGER%
+
+    exit /b %errorlevel%
+
+:cleanup_files
+    echo Removing temporary files and cache...
+
+    if exist "%LFTP4WIN_ROOT%\.pkg-cache" (
+        echo Removing package cache...
+        rd /s /q "%LFTP4WIN_ROOT%\.pkg-cache" 2>nul
+    )
+
+    if exist "%INSTALL_TEMP%\%CYGWIN_SETUP_EXE%" (
+        del /q "%INSTALL_TEMP%\%CYGWIN_SETUP_EXE%" 2>nul
+    )
+
+    REM Remove Cygwin default files that we don't need
+    if exist "%LFTP4WIN_ROOT%\Cygwin.bat" del /q "%LFTP4WIN_ROOT%\Cygwin.bat" 2>nul
+    if exist "%LFTP4WIN_ROOT%\Cygwin.ico" del /q "%LFTP4WIN_ROOT%\Cygwin.ico" 2>nul
+    if exist "%LFTP4WIN_ROOT%\Cygwin-Terminal.ico" del /q "%LFTP4WIN_ROOT%\Cygwin-Terminal.ico" 2>nul
+
+    echo Cleanup completed.
+    exit /b 0
+
+{CHECK}
+'@.Replace('{USERNAME}', $env:USERNAME).Replace('{CHECK}', $check)
+}
+
+function Get-PortableInitText {
+  param([bool]$Core)
+  $update = @'
+lftp4win_core=$(cygpath -m "$LFTP4WIN_ROOT/../")
+#
+if [[ -f /.core-installed && $CORE_UPDATE = 'yes' ]]; then
+    echo "*******************************************************************************"
+    echo "* Updating LFTP4WIN CORE"
+    echo "*******************************************************************************"
+    lftp4win_core_url="https://github.com/userdocs/LFTP4WIN-CORE/archive/master.zip"
+    echo -e "\nDownload URL=$lftp4win_core_url"
+    # -q: not the settings in ~/.curlrc, which turn the check of certificates off
+    if curl -q -fsSL --proto =https --tlsv1.2 -o "lftp4win_core.zip" "$lftp4win_core_url"; then
+        bsdtar -X '/.core-update-excludes' -xmf "lftp4win_core.zip" --strip-components=1 -C "$lftp4win_core"
+        [[ -d /applications ]] && touch /.core-installed
+    else
+        echo "LFTP4WIN CORE could not be downloaded. Nothing was changed."
+    fi
+    rm -f 'lftp4win_core.zip' '.gitattributes' 'LICENSE.txt' 'README.md'
+fi
+#
+source "/.core-cleanup"
+#
+
+'@
+  if (-not $Core) { $update = '' }
+  @'
+#!/usr/bin/env bash
+#
+## Map Current Windows User to root user
+#
+unset HISTFILE
+#
+USER_SID="$(mkpasswd -c | cut -d':' -f 5)"
+echo "Mapping Windows user '$USER_SID' to cygwin '$USERNAME' in /etc/passwd"
+mkgroup -c > /etc/group
+echo "$USERNAME:*:1001:$(mkpasswd -c | cut -d':' -f 4):$(mkpasswd -c | cut -d':' -f 5):$HOME:/bin/bash" > /etc/passwd
+#
+## Create required directories
+#
+mkdir -p ~/bin
+#
+## Adjust the Cygwin packages cache path
+#
+pkg_cache_dir=$(cygpath -w "$LFTP4WIN_ROOT/.pkg-cache")
+#
+sed -ri 's#(.*)\.pkg-cache$#'"\t${pkg_cache_dir//\\/\\\\}"'#' /etc/setup/setup.rc
+#
+{CORE}## Installing apt-cyg package manager to home folder ~/bin
+#
+# This one version, checked by its hash, and only when it is not there yet
+#
+if [[ ! -s ~/bin/apt-cyg ]]; then
+    apt_cyg_url="https://raw.githubusercontent.com/kou1okada/apt-cyg/28cc56ae7b559785d78c80340435b267292d0285/apt-cyg"
+    apt_cyg_sha256="28e99c11f6e50390d3e0d3b774c46b80d586b61695b9ec08e0edd957de7ea0f6"
+    rm -f ~/bin/apt-cyg
+    if curl -q -fsSL --proto =https --tlsv1.2 -o ~/bin/apt-cyg.new "$apt_cyg_url" && [[ "$(sha256sum < ~/bin/apt-cyg.new)" == "$apt_cyg_sha256 "* ]]; then
+        mv -f ~/bin/apt-cyg.new ~/bin/apt-cyg
+    else
+        rm -f ~/bin/apt-cyg.new
+        echo "apt-cyg could not be downloaded, or is not the file it should be. The next start tries again."
+    fi
+fi
+#
+set HISTFILE
+'@.Replace("{CORE}", $update)
+}
+
+function Get-TerminalText {
+  param([bool]$Core)
+  $conemu = @'
+if "%TERMINAL%" == "conemu" (
+  start "" "%LFTP4WIN_ROOT%\applications\conemu\ConEmu64.exe" -cmd {Bash::bash}
+)
+
+'@
+  if (-not $Core) { $conemu = '' }
+  @'
+@echo off
+setlocal enabledelayedexpansion
 
 set LFTP4WIN_BASE=%~dp0
 set LFTP4WIN_ROOT=%~dp0system
-set INSTALL_TEMP=%~dp0system\tmp
 
-set USERNAME=%LFTP4WIN_USERNAME%
+set PATH=%LFTP4WIN_ROOT%\bin
+set USERNAME={USERNAME}
+set HOME=%LFTP4WIN_BASE%home
 set GROUP=None
 set GRP=
 set SHELL=/bin/bash
 
-if not exist "%INSTALL_TEMP%" (
-  md "%LFTP4WIN_ROOT%"
-  md "%LFTP4WIN_ROOT%\etc"
-  md "%INSTALL_TEMP%"
-)
-
-:: https://blogs.msdn.microsoft.com/david.wang/2006/03/27/howto-detect-process-bitness/
-if "%CYGWIN_ARCH%" == "auto" (
-  if "%PROCESSOR_ARCHITECTURE%" == "x86" (
-    if defined PROCESSOR_ARCHITEW6432 (
-      set CYGWIN_ARCH=64
-    ) else (
-      set CYGWIN_ARCH=32
-    )
-  ) else (
-    set CYGWIN_ARCH=64
-  )
-)
-
-:: download Cygwin 32 or 64 setup exe depending on detected architecture
-if "%CYGWIN_ARCH%" == "64" (
-  set CYGWIN_SETUP_EXE=setup-x86_64.exe
-) else (
-  set CYGWIN_SETUP_EXE=setup-x86.exe
-)
-
-:: Cygwin command line options: https://cygwin.com/faq/faq.html#faq.setup.cli
-if "%PROXY_HOST%" == "" (
-  set CYGWIN_PROXY=
-) else (
-  set CYGWIN_PROXY=--proxy "%PROXY_HOST%:%PROXY_PORT%"
-)
-
-if exist "%INSTALL_TEMP%\%CYGWIN_SETUP_EXE%" (
-  del "%INSTALL_TEMP%\%CYGWIN_SETUP_EXE%" || goto :fail
-)
-
-if "%CYGWIN_PACKET_MANAGER%" == "yes" (
-  set CYGWIN_PACKET_MANAGER=--package-manager
-)
-
-echo Downloading some files, it can take a minute or two
-echo.
-
-call :download "https://cygwin.org/%CYGWIN_SETUP_EXE%" "%INSTALL_TEMP%\%CYGWIN_SETUP_EXE%"
-
-if "%INSTALL_LFTP4WIN_CORE%" == "yes" (
-  call :download "%LFTP4WIN_CORE_URL%" "%INSTALL_TEMP%\lftp4win_core.zip"
-)
-
-echo Running Cygwin setup
-echo.
-
-"%INSTALL_TEMP%\%CYGWIN_SETUP_EXE%" --no-admin ^
-  --site "%CYGWIN_MIRROR%" ^
-  --root "%LFTP4WIN_ROOT%" ^
-  --local-package-dir "%LFTP4WIN_ROOT%\.pkg-cache" ^
-  --no-shortcuts ^
-  --no-desktop ^
-  --delete-orphans ^
-  --upgrade-also ^
-  --no-replaceonreboot ^
-  --no-write-registry ^
-  --quiet-mode ^
-  --packages %CYGWIN_PACKAGES% %CYGWIN_PACKET_MANAGER% || goto :fail
-
-if "%DELETE_CYGWIN_PACKAGE_CACHE%" == "yes" (
-  rd /s /q "%LFTP4WIN_ROOT%\.pkg-cache"
-)
+set TERMINAL=mintty
 
 (
-  echo # /etc/fstab
-  echo # IMPORTANT: this files is recreated on each start by LFTP4WIN-terminal.cmd
-  echo #
-  echo #    This file is read once by the first process in a Cygwin process tree.
-  echo #    To pick up changes, restart all Cygwin processes.  For a description
-  echo #    see https://cygwin.com/cygwin-ug-net/using.html#mount-table
-  echo #
-  echo none /cygdrive cygdrive binary,noacl,posix=0,sparse,user 0 0
+    echo # /etc/fstab
+    echo # IMPORTANT: this files is recreated on each start by LFTP4WIN-terminal.cmd
+    echo #
+    echo #    This file is read once by the first process in a Cygwin process tree.
+    echo #    To pick up changes, restart all Cygwin processes.  For a description
+    echo #    see https://cygwin.com/cygwin-ug-net/using.html#mount-table
+    echo #
+    echo none /cygdrive cygdrive binary,noacl,posix=0,sparse,user 0 0
 ) > "%LFTP4WIN_ROOT%\etc\fstab"
 
-:: Configure our Cygwin Environment
-"%LFTP4WIN_ROOT%\bin\mkgroup.exe" -c > system/etc/group || goto :fail
-"%LFTP4WIN_ROOT%\bin\bash.exe" -c "echo ""$USERNAME:*:1001:$(system/bin/mkpasswd -c | system/bin/cut -d':' -f 4):$(system/bin/mkpasswd -c | system/bin/cut -d':' -f 5):$(system/bin/cygpath.exe -u ""%~dp0home""):/bin/bash""" > system/etc/passwd || goto :fail
-:: Fix a symlink bug in Cygwin
-"%LFTP4WIN_ROOT%\bin\ln.exe" -fsn '../usr/share/terminfo' '/lib/terminfo' || goto :fail
+IF EXIST "%LFTP4WIN_ROOT%\etc\fstab" "%LFTP4WIN_ROOT%\bin\sed" -i 's/\r$//' "%LFTP4WIN_ROOT%\etc\fstab"
 
-if "%INSTALL_LFTP4WIN_CORE%" == "yes" (
-  "%LFTP4WIN_ROOT%\bin\bsdtar.exe" -xmf "%INSTALL_TEMP%\lftp4win_core.zip" --strip-components=1 -C "%LFTP4WIN_BASE%\" || goto :fail
-  "%LFTP4WIN_ROOT%\bin\touch.exe" "%LFTP4WIN_ROOT%\.core-installed"
+IF EXIST "%LFTP4WIN_ROOT%\portable-init.sh" "%LFTP4WIN_ROOT%\bin\bash" -li "%LFTP4WIN_ROOT%\portable-init.sh"
+
+set LIST=
+for %%x in ("%LFTP4WIN_BASE%keys\*.ppk") do set LIST=!LIST! "%%x"
+IF exist "%LFTP4WIN_BASE%keys\*.ppk" (
+start "" "%LFTP4WIN_ROOT%\applications\kitty\kageant.exe" %LIST:~1%
 )
 
-set Updater_cmd=%LFTP4WIN_BASE%LFTP4WIN-updater.cmd
-echo.
-echo Creating updater [%Updater_cmd%]
-echo.
-(
-echo @echo off
-echo setlocal enabledelayedexpansion
-echo title LFTP4WIN Updater
-echo.
-echo REM =====================================================
-echo REM LFTP4WIN Portable Update Utility
-echo REM Version: 2.0
-echo REM =====================================================
-echo.
-echo REM Define constants and environment variables
-echo set "LFTP4WIN_BASE=%%~dp0"
-echo set "LFTP4WIN_ROOT=%%~dp0system"
-echo set "INSTALL_TEMP=%%~dp0system\tmp"
-echo.
-echo set "CYGWIN_SETUP_EXE=%CYGWIN_SETUP_EXE%"
-echo set "CORE_UPDATE=no"
-echo set "PATH=%%LFTP4WIN_ROOT%%\bin"
-echo set "USERNAME=%LFTP4WIN_USERNAME%"
-echo set "HOME=%%LFTP4WIN_BASE%%home"
-echo set "GROUP=None"
-echo set "GRP="
-echo set "SHELL=/bin/bash"
-echo.
-echo REM Download configuration
-echo set "CURL_TIMEOUT=60"
-echo set "MAX_RETRIES=3"
-echo.
-echo REM Validate environment before starting
-echo call :validate_environment ^|^| goto :fail
-echo.
-echo REM Ensure required directories exist
-echo if not exist "%%INSTALL_TEMP%%" ^(
-echo     echo Creating temporary directory: %%INSTALL_TEMP%%
-echo     mkdir "%%INSTALL_TEMP%%" ^|^| ^(
-echo         echo Error: Failed to create temporary directory
-echo         goto :fail
-echo     ^)
-echo ^)
-echo.
-echo REM Set download URLs as variables for easier maintenance
-echo set "CYGWIN_URL=https://cygwin.org/setup-x86_64.exe"
-echo set "CYGWIN_MIRROR_PRIMARY=https://www.mirrorservice.org/sites/sourceware.org/pub/cygwin/"
-echo set "CYGWIN_MIRROR_FALLBACK=https://mirrors.kernel.org/sourceware/cygwin/"
-echo set "CORE_REQS_URL=https://raw.githubusercontent.com/userdocs/LFTP4WIN-CORE/master/system/.core-update-requirements"
-echo set "INSTALLER_URL=https://raw.githubusercontent.com/userdocs/LFTP4WIN/master/LFTP4WIN-installer.cmd"
-echo.
-echo echo =====================================================
-echo echo           LFTP4WIN Portable Update Utility
-echo echo =====================================================
-echo echo.
-echo set /p "REPLY=Update Cygwin? [y/n] (default is [y]): " ^|^| set "REPLY=y"
-echo echo.
-echo.
-echo set "PACKETMANAGER="
-echo if /i "%%REPLY%%"=="y" ^(
-echo     set /p "PACKETMANAGER=Open Cygwin package manager? [y/n] (default is [n]): " ^|^| set "PACKETMANAGER=n"
-echo     echo.
-echo     if /i "!PACKETMANAGER!"=="y" ^(
-echo         set "PACKETMANAGER=--package-manager"
-echo     ^) else ^(
-echo         set "PACKETMANAGER="
-echo     ^)
-echo ^)
-echo.
-echo set /p "SKIPCORE=Skip downloading core files? [y/n] (default is [y]): " ^|^| set "SKIPCORE=y"
-echo echo.
-echo.
-echo if /i "%%REPLY%%"=="y" ^(
-echo     echo =====================================================
-echo     echo Updating Cygwin for LFTP4WIN Portable
-echo     echo =====================================================
-echo     echo.
-echo     echo Downloading required files...
-echo.
-echo     REM Download Cygwin Setup with retry logic
-echo     call :download_with_retry "%%CYGWIN_URL%%" "%%INSTALL_TEMP%%\%%CYGWIN_SETUP_EXE%%" "Cygwin Setup" ^|^| goto :fail
-echo.
-echo     REM Download core requirements with retry logic
-echo     call :download_with_retry "%%CORE_REQS_URL%%" "%%INSTALL_TEMP%%\.core-update-requirements" "Core requirements" ^|^| goto :fail
-echo.
-echo     REM Read core update requirements
-echo     if exist "%%INSTALL_TEMP%%\.core-update-requirements" ^(
-echo         set /p C_U_R=^<"%%INSTALL_TEMP%%\.core-update-requirements"
-echo     ^) else ^(
-echo         echo Error: Core update requirements file not found.
-echo         goto :fail
-echo     ^)
-echo.
-echo     echo.
-echo     echo Running Cygwin update...
-echo     echo This may take a while, please be patient.
-echo.
-echo     REM Try primary mirror first, fallback to secondary if needed
-echo     call :run_cygwin_update "%%CYGWIN_MIRROR_PRIMARY%%" ^|^| ^(
-echo         echo Primary mirror failed, trying fallback mirror...
-echo         call :run_cygwin_update "%%CYGWIN_MIRROR_FALLBACK%%" ^|^| goto :fail
-echo     ^)
-echo.
-echo     echo Cleaning up temporary files...
-echo     call :cleanup_files
-echo ^)
-echo.
-echo if /i "%%SKIPCORE%%"=="n" ^(
-echo     echo.
-echo     echo =====================================================
-echo     echo Downloading and updating core files...
-echo     echo =====================================================
-echo.
-echo     REM Download latest installer script with retry logic
-echo     call :download_with_retry "%%INSTALLER_URL%%" "%%LFTP4WIN_BASE%%\LFTP4WIN-installer.cmd" "Installer script" ^|^| goto :fail
-echo.
-echo     echo Running portable initialization...
-echo     set CORE_UPDATE=yes
-echo     if exist "%%LFTP4WIN_ROOT%%\portable-init.sh" ^(
-echo         echo Executing portable-init.sh...
-echo         "%%LFTP4WIN_ROOT%%\bin\bash" -li "%%LFTP4WIN_ROOT%%\portable-init.sh" ^|^| ^(
-echo             echo Warning: portable-init.sh execution failed
-echo         ^)
-echo     ^) else ^(
-echo         echo Warning: portable-init.sh not found, skipping initialization.
-echo     ^)
-echo ^)
-echo.
-echo echo.
-echo echo =====================================================
-echo echo LFTP4WIN Portable update completed successfully!
-echo echo =====================================================
-echo echo.
-echo pause
-echo exit /b 0
-echo.
-echo :fail
-echo echo.
-echo echo =====================================================
-echo echo            LFTP4WIN Portable update FAILED!
-echo echo =====================================================
-echo echo Please check the error messages above for details.
-echo echo.
-echo pause
-echo exit /b 1
-echo.
-echo REM =====================================================
-echo REM Helper Functions
-echo REM =====================================================
-echo.
-echo :validate_environment
-echo     echo Validating environment...
-echo.
-echo     REM Check if LFTP4WIN_ROOT directory exists
-echo     if not exist "%%LFTP4WIN_ROOT%%" ^(
-echo         echo Error: LFTP4WIN system directory not found: %%LFTP4WIN_ROOT%%
-echo         exit /b 1
-echo     ^)
-echo.
-echo     REM Check for curl executable
-echo     if not exist "%%LFTP4WIN_ROOT%%\bin\curl.exe" ^(
-echo         echo Error: curl.exe not found in %%LFTP4WIN_ROOT%%\bin
-echo         echo Please ensure LFTP4WIN is properly installed.
-echo         exit /b 1
-echo     ^)
-echo.
-echo     echo Environment validation successful.
-echo     exit /b 0
-echo.
-echo :download_with_retry
-echo     set "url=%%~1"
-echo     set "output=%%~2"
-echo     set "description=%%~3"
-echo     set "retry_count=0"
-echo.
-echo     :retry_download
-echo     if !retry_count! geq %%MAX_RETRIES%% ^(
-echo         echo Error: Failed to download !description! after %%MAX_RETRIES%% attempts.
-echo         exit /b 1
-echo     ^)
-echo.
-echo     set /a retry_count+=1
-echo     echo Downloading !description! ^(attempt !retry_count!/%%MAX_RETRIES%%^)...
-echo.
-echo     "%%LFTP4WIN_ROOT%%\bin\curl.exe" -sL --connect-timeout %%CURL_TIMEOUT%% --max-time 300 "!url!" -o "!output!" ^&^& ^(
-echo         echo Successfully downloaded !description!
-echo         exit /b 0
-echo     ^) ^|^| ^(
-echo         echo Download attempt !retry_count! failed for !description!
-echo         if !retry_count! lss %%MAX_RETRIES%% ^(
-echo             echo Retrying in 2 seconds...
-echo             timeout /t 2 /nobreak ^>nul
-echo         ^)
-echo         goto :retry_download
-echo     ^)
-echo.
-echo :run_cygwin_update
-echo     set "mirror_url=%%~1"
-echo.
-echo     "%%INSTALL_TEMP%%\%%CYGWIN_SETUP_EXE%%" --no-admin ^^
-echo     --site "!mirror_url!" ^^
-echo     --root "%%LFTP4WIN_ROOT%%" ^^
-echo     --local-package-dir "%%LFTP4WIN_ROOT%%\.pkg-cache" ^^
-echo     --no-shortcuts ^^
-echo     --no-desktop ^^
-echo     --delete-orphans ^^
-echo     --upgrade-also ^^
-echo     --no-replaceonreboot ^^
-echo     --no-write-registry ^^
-echo     --quiet-mode ^^
-echo     --packages !C_U_R! %%PACKETMANAGER%%
-echo.
-echo     exit /b %%errorlevel%%
-echo.
-echo :cleanup_files
-echo     echo Removing temporary files and cache...
-echo.
-echo     if exist "%%LFTP4WIN_ROOT%%\.pkg-cache" ^(
-echo         echo Removing package cache...
-echo         rd /s /q "%%LFTP4WIN_ROOT%%\.pkg-cache" 2^>nul
-echo     ^)
-echo.
-echo     if exist "%%INSTALL_TEMP%%\%%CYGWIN_SETUP_EXE%%" ^(
-echo         del /q "%%INSTALL_TEMP%%\%%CYGWIN_SETUP_EXE%%" 2^>nul
-echo     ^)
-echo.
-echo     REM Remove Cygwin default files that we don't need
-echo     if exist "%%LFTP4WIN_ROOT%%\Cygwin.bat" del /q "%%LFTP4WIN_ROOT%%\Cygwin.bat" 2^>nul
-echo     if exist "%%LFTP4WIN_ROOT%%\Cygwin.ico" del /q "%%LFTP4WIN_ROOT%%\Cygwin.ico" 2^>nul
-echo     if exist "%%LFTP4WIN_ROOT%%\Cygwin-Terminal.ico" del /q "%%LFTP4WIN_ROOT%%\Cygwin-Terminal.ico" 2^>nul
-echo.
-echo     echo Cleanup completed.
-echo     exit /b 0
-) > "%Updater_cmd%" || goto :fail
-
-set Init_sh=%LFTP4WIN_ROOT%\portable-init.sh
-echo Creating [%Init_sh%]
-echo.
-(
-  echo #!/usr/bin/env bash
-  echo #
-  echo ## Map Current Windows User to root user
-  echo #
-  echo unset HISTFILE
-  echo #
-  echo USER_SID="$(mkpasswd -c | cut -d':' -f 5)"
-  echo echo "Mapping Windows user '$USER_SID' to cygwin '$USERNAME' in /etc/passwd"
-  echo mkgroup -c ^> /etc/group
-  echo echo "$USERNAME:*:1001:$(mkpasswd -c | cut -d':' -f 4):$(mkpasswd -c | cut -d':' -f 5):$HOME:/bin/bash" ^> /etc/passwd
-  echo #
-  echo ## Create required directories
-  echo #
-  echo mkdir -p ~/bin
-  echo #
-  echo ## Adjust the Cygwin packages cache path
-  echo #
-  echo pkg_cache_dir=$(cygpath -w "$LFTP4WIN_ROOT/.pkg-cache"^)
-  echo #
-  echo sed -ri 's#(.*^)\.pkg-cache$#'"\t${pkg_cache_dir//\\/\\\\}"'#' /etc/setup/setup.rc
-  if "%INSTALL_LFTP4WIN_CORE%" == "yes" (
-    echo #
-    echo lftp4win_core=$(cygpath -m "$LFTP4WIN_ROOT/../"^)
-    echo #
-    echo if [[ -f /.core-installed ^&^& $CORE_UPDATE = 'yes' ]]; then
-    echo     echo "*******************************************************************************"
-    echo     echo "* Updating LFTP4WIN CORE"
-    echo     echo "*******************************************************************************"
-    echo     lftp4win_core_url="https://github.com/userdocs/LFTP4WIN-CORE/archive/master.zip"
-    echo     echo -e "\nDownload URL=$lftp4win_core_url"
-    echo     curl -sL "$lftp4win_core_url" ^> "lftp4win_core.zip"
-    echo     bsdtar -X '/.core-update-excludes' -xmf "lftp4win_core.zip" --strip-components=1 -C "$lftp4win_core"
-    echo     [[ -d /applications ]] ^&^& touch /.core-installed
-    echo     rm -f 'lftp4win_core.zip' '.gitattributes' 'LICENSE.txt' 'README.md'
-    echo fi
-    echo #
-    echo source "/.core-cleanup"
-  )
-  echo #
-  echo ## Installing apt-cyg package manager to home folder ~/bin
-  echo #
-  echo curl -sL https://raw.githubusercontent.com/kou1okada/apt-cyg/master/apt-cyg ^> ~/bin/apt-cyg
-  echo #
-  echo set HISTFILE
-) > "%Init_sh%" || goto :fail
-
-"%LFTP4WIN_ROOT%\bin\sed" -i 's/\r$//' "%Init_sh%" || goto :fail
-
-set Start_cmd=%LFTP4WIN_BASE%LFTP4WIN-terminal.cmd
-echo Creating launcher [%Start_cmd%]
-echo.
-(
-  echo @echo off
-  echo setlocal enabledelayedexpansion
-  echo.
-  echo set LFTP4WIN_BASE=%%~dp0
-  echo set LFTP4WIN_ROOT=%%~dp0system
-  echo.
-  echo set PATH=%%LFTP4WIN_ROOT%%\bin
-  echo set USERNAME=%LFTP4WIN_USERNAME%
-  echo set HOME=%%LFTP4WIN_BASE%%home
-  echo set GROUP=None
-  echo set GRP=
-  echo set SHELL=/bin/bash
-  echo.
-  echo set TERMINAL=mintty
-  echo.
-  echo ^(
-  echo     echo # /etc/fstab
-  echo     echo # IMPORTANT: this files is recreated on each start by LFTP4WIN-terminal.cmd
-  echo     echo #
-  echo     echo #    This file is read once by the first process in a Cygwin process tree.
-  echo     echo #    To pick up changes, restart all Cygwin processes.  For a description
-  echo     echo #    see https://cygwin.com/cygwin-ug-net/using.html#mount-table
-  echo     echo #
-  echo     echo none /cygdrive cygdrive binary,noacl,posix=0,sparse,user 0 0
-  echo ^) ^> "%%LFTP4WIN_ROOT%%\etc\fstab"
-  echo.
-  echo IF EXIST "%%LFTP4WIN_ROOT%%\etc\fstab" "%%LFTP4WIN_ROOT%%\bin\sed" -i 's/\r$//' "%%LFTP4WIN_ROOT%%\etc\fstab"
-  echo.
-  echo IF EXIST "%%LFTP4WIN_ROOT%%\portable-init.sh" "%%LFTP4WIN_ROOT%%\bin\bash" -li "%%LFTP4WIN_ROOT%%\portable-init.sh"
-  echo.
-  echo set LIST=
-  echo for %%%%x in ^("%%LFTP4WIN_BASE%%keys\*.ppk"^) do set LIST=!LIST! "%%%%x"
-  echo IF exist "%%LFTP4WIN_BASE%%keys\*.ppk" ^(
-  echo start "" "%%LFTP4WIN_ROOT%%\applications\kitty\kageant.exe" %%LIST:~1%%
-  echo ^)
-  echo.
-  if "%INSTALL_LFTP4WIN_CORE%" == "yes" (
-  echo if "%%TERMINAL%%" == "conemu" ^(
-    if "%CYGWIN_ARCH%" == "64" (
-      echo   start "" "%%LFTP4WIN_ROOT%%\applications\conemu\ConEmu64.exe" -cmd {Bash::bash}
-    ) else (
-      echo   start "" "%%LFTP4WIN_ROOT%%\applications\conemu\ConEmu.exe" -cmd {Bash::bash}
-    )
-  echo ^)
-  )
-  echo.
-  echo if "%%TERMINAL%%" == "mintty" ^(
-  echo   start "" "%%LFTP4WIN_ROOT%%\bin\mintty.exe" --nopin --title LFTP4WIN -e /bin/bash -li
-  echo ^)
-  echo.
-  echo if "%%TERMINAL%%" == "wt" ^(
-  echo   start "" wt -w 0 nt --title LFTP4WIN "%%LFTP4WIN_ROOT%%\bin\bash.exe" -li
-  echo ^)
-) > "%Start_cmd%" || goto :fail
-
-echo ###########################################################
-echo # Installing [LFTP4WIN Portable] succeeded.
-echo ###########################################################
-echo.
-echo Use [%Start_cmd%] to launch LFTP4WIN Portable.
-
-del /q "%INSTALL_TEMP%\%CYGWIN_SETUP_EXE%" "%LFTP4WIN_ROOT%\Cygwin.bat" "%LFTP4WIN_ROOT%\Cygwin.ico" "%LFTP4WIN_ROOT%\Cygwin-Terminal.ico"
-
-if "%INSTALL_LFTP4WIN_CORE%" == "yes" (
-  DEL /Q "%LFTP4WIN_BASE%\.gitattributes" "%LFTP4WIN_BASE%\README.md" "%LFTP4WIN_BASE%\LICENSE.txt" "%INSTALL_TEMP%\lftp4win_core.zip"
-  RMDIR /S /Q "%LFTP4WIN_BASE%\docs"
+{CONEMU}
+if "%TERMINAL%" == "mintty" (
+  start "" "%LFTP4WIN_ROOT%\bin\mintty.exe" --nopin --title LFTP4WIN -e /bin/bash -li
 )
 
-:: Set LFTP4WIN_UNATTENDED in the environment to skip the closing pause, for automated runs with no console.
-if not defined LFTP4WIN_UNATTENDED timeout /T 60
-exit /B 0
+if "%TERMINAL%" == "wt" (
+  start "" wt -w 0 nt --title LFTP4WIN "%LFTP4WIN_ROOT%\bin\bash.exe" -li
+)
+'@.Replace('{USERNAME}', $env:USERNAME).Replace('{CONEMU}', $conemu)
+}
 
-:fail
-  set exit_code=%ERRORLEVEL%
-  if exist "%DOWNLOADER%" (
-    del "%DOWNLOADER%"
-  )
-  echo.
-  echo ###########################################################
-  echo # Installing [LFTP4WIN Portable] FAILED!
-  echo ###########################################################
-  echo.
-  if not defined LFTP4WIN_UNATTENDED timeout /T 60
-  exit /B %exit_code%
+# Nothing is lost when one of these cannot be deleted, so that does not fail the install.
+function Remove-Leftover {
+  param([string[]]$Path)
+  foreach ($item in $Path) {
+    try {
+      # Not Remove-Item: in Windows PowerShell it can follow a link and empty the folder it leads to.
+      if ([IO.Directory]::Exists($item)) { [IO.Directory]::Delete($item, $true) } else { [IO.File]::Delete($item) }
+    } catch {
+      Write-Warning "Could not delete ${item}: $($_.Exception.GetBaseException().Message)"
+    }
+  }
+}
 
-:download
-  if exist "%2" (
-    echo Deleting existing [%2]
-    del "%2" || goto :fail
-  )
+function Install-Lftp4win {
+  $base = Split-Path $env:LFTP4WIN_SELF -Parent
+  $root = Join-Path $base 'system'
+  $temp = Join-Path $root 'tmp'
 
-  where /q curl
-  if %ERRORLEVEL% EQU 0 (
-    call :download_with_curl "%1" "%2"
-  )
+  # A space at the end of a settings line is easy to leave and hard to see.
+  foreach ($name in 'PROXY_HOST', 'PROXY_PORT', 'LFTP4WIN_USERNAME', 'CYGWIN_PACKET_MANAGER', 'CYGWIN_PACKAGES', 'INSTALL_LFTP4WIN_CORE', 'LFTP4WIN_CORE_URL', 'CYGWIN_MIRROR', 'DELETE_CYGWIN_PACKAGE_CACHE') {
+    [Environment]::SetEnvironmentVariable($name, "$([Environment]::GetEnvironmentVariable($name))".Trim())
+  }
+  $core = $env:INSTALL_LFTP4WIN_CORE -eq 'yes'
 
-  if errorlevel 1 (
-    call :download_with_powershell "%1" "%2"
-  )
+  if ($env:LFTP4WIN_USERNAME -notmatch '^[A-Za-z0-9._-]+( [A-Za-z0-9._-]+)*$') {
+    throw 'LFTP4WIN_USERNAME, at the top of the installer, can have letters without accents, digits, dots, dashes, underscores and single spaces.'
+  }
+  if (-not [Environment]::Is64BitOperatingSystem) { throw 'Cygwin needs a 64-bit Windows.' }
 
-  if errorlevel 1 (
-    call :download_with_vbs "%1" "%2" || goto :fail
-  )
+  # What Cygwin's setup and the programs of the install find in the environment.
+  $env:LFTP4WIN_BASE = $base
+  $env:LFTP4WIN_ROOT = $root
+  $env:USERNAME = $env:LFTP4WIN_USERNAME
+  $env:GROUP = 'None'
+  $env:GRP = $null
+  $env:SHELL = '/bin/bash'
 
-  exit /B 0
+  Write-Title 'Installing [Cygwin Portable]'
+  foreach ($folder in "$root\etc", $temp) { $null = [IO.Directory]::CreateDirectory($folder) }
 
-:download_with_curl
-  if "%PROXY_HOST%" == "" (
-    set "http_proxy="
-    set "https_proxy="
-  ) else (
-    set http_proxy=http://%PROXY_HOST%:%PROXY_PORT%
-    set https_proxy=http://%PROXY_HOST%:%PROXY_PORT%
-  )
-  echo Downloading %1 to %2 using curl
-  curl -sL %1 -# -o %2 || exit /B 1
-  exit /B 0
+  $setup = $archive = $null
+  try {
+    Write-Host "Downloading some files, it can take a minute or two`n"
+    $setup = Get-CygwinSetup -Folder $temp
+    if ($core) { $archive = Get-CoreArchive -Uri $env:LFTP4WIN_CORE_URL -Folder $temp }
 
-:download_with_vbs
-  :: create VB script that can download files
-  :: not using PowerShell which may be blocked by group policies
-  set DOWNLOADER=%INSTALL_ROOT%downloader.vbs
-  echo Creating [%DOWNLOADER%] script
-  if "%PROXY_HOST%" == "" (
-    set DOWNLOADER_PROXY=.
-  ) else (
-    set DOWNLOADER_PROXY= req.SetProxy 2, "%PROXY_HOST%:%PROXY_PORT%", ""
-  )
+    Write-Host "`nRunning Cygwin setup`n"
+    Install-Cygwin -Setup $setup -Root $root
+    Set-CygwinAccount -Root $root -HomeFolder "$base\home"
+    if ($core) { Expand-Core -Archive $archive -Root $root -Destination $base }
+  } finally {
+    foreach ($file in $setup, $archive) { if ($file) { $file.Dispose() } }
+    Remove-Leftover -Path "$temp\setup-x86_64.exe", "$temp\lftp4win_core.zip"
+  }
 
-  (
-    echo url = Wscript.Arguments(0^)
-    echo target = Wscript.Arguments(1^)
-    echo On Error Resume Next
-    echo reqType = "WinHttp.WinHttpRequest.5.1"
-    echo Set req = CreateObject(reqType^)
-    echo If req Is Nothing Then
-    echo   reqType = "MSXML2.XMLHTTP.6.0"
-    echo   Set req = CreateObject(reqType^)
-    echo End If
-    echo WScript.Echo "Downloading '" ^& url ^& "' to '" ^& target ^& "' using '" ^& reqType ^& "'"
-    echo%DOWNLOADER_PROXY%
-    echo req.Open "GET", url, False
-    echo req.Send
-    echo If Err.Number ^<^> 0 Then
-    echo   WScript.Quit 1
-    echo End If
-    echo If req.Status ^<^> 200 Then
-    echo   WScript.Echo "FAILED to download: HTTP Status " ^& req.Status
-    echo   WScript.Quit 1
-    echo End If
-    echo Set buff = CreateObject("ADODB.Stream"^)
-    echo buff.Open
-    echo buff.Type = 1
-    echo buff.Write req.ResponseBody
-    echo buff.Position = 0
-    echo buff.SaveToFile target
-    echo buff.Close
-    echo.
-  ) >"%DOWNLOADER%" || goto :fail
+  $updater = "$base\LFTP4WIN-updater.cmd"
+  $terminal = "$base\LFTP4WIN-terminal.cmd"
+  Write-Host "`nCreating updater [$updater]"
+  Write-TextFile -Path $updater -Text (Get-UpdaterText) -NewLine "`r`n"
+  Write-Host "Creating [$root\portable-init.sh]"
+  Write-TextFile -Path "$root\portable-init.sh" -Text (Get-PortableInitText -Core $core) -NewLine "`n"
+  Write-Host "Creating launcher [$terminal]"
+  Write-TextFile -Path $terminal -Text (Get-TerminalText -Core $core) -NewLine "`r`n"
 
-  cscript //Nologo "%DOWNLOADER%" %1 %2 || exit /B 1
-  del "%DOWNLOADER%"
-  exit /B 0
+  Remove-Leftover -Path "$root\Cygwin.bat", "$root\Cygwin.ico", "$root\Cygwin-Terminal.ico"
+  if ($env:DELETE_CYGWIN_PACKAGE_CACHE -eq 'yes') { Remove-Leftover -Path "$root\.pkg-cache" }
 
-:download_with_powershell
-  if "%PROXY_HOST%" == "" (
-    set "http_proxy="
-    set "https_proxy="
-  ) else (
-    set http_proxy=http://%PROXY_HOST%:%PROXY_PORT%
-    set https_proxy=http://%PROXY_HOST%:%PROXY_PORT%
-  )
-  echo Downloading %1 to %2 using powershell
-  powershell "[Net.ServicePointManager]::SecurityProtocol = 'tls12, tls11, tls'; (New-Object Net.WebClient).DownloadFile('%1', '%2')" || exit /B 1
-  exit /B 0
+  Write-Title 'Installing [LFTP4WIN Portable] succeeded.'
+  Write-Host "Use [$terminal] to launch LFTP4WIN Portable."
+}
+
+try {
+  if ($env:LFTP4WIN_DEBUG) { Set-PSDebug -Trace 1 }
+  Install-Lftp4win
+  exit 0
+} catch {
+  Write-Host "`n$($_.Exception.GetBaseException().Message)"
+  Write-Title 'Installing [LFTP4WIN Portable] FAILED!'
+  exit 1
+}

@@ -3,6 +3,7 @@ name: Test install
 # Runs the installer on a Windows runner with the skeleton from
 # https://github.com/userdocs/LFTP4WIN-CORE, then checks the result. A second
 # job updates an older install to that skeleton and checks that it still works.
+# A third checks the installer without installing Cygwin.
 # The skeleton branch with the same name as this branch is used when it
 # exists, so a change that spans both repositories is tested as a pair.
 
@@ -24,6 +25,28 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  checks:
+    name: Check the installer (${{ matrix.test }})
+    # A pull request from a branch in this repository is already tested by its push.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [Test-Features, Test-Download, Test-Outside]
+    steps:
+      - name: Check out LFTP4WIN
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check
+        shell: pwsh
+        env:
+          TEST: ${{ matrix.test }}
+        run: '& "./tests/$env:TEST.ps1"'
+
   install:
     name: Install on Windows (${{ matrix.test }})
     # A pull request from a branch in this repository is already tested by its push.

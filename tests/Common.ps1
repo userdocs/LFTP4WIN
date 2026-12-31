@@ -72,6 +72,36 @@ function New-CoreArchive {
   if ($LASTEXITCODE -ne 0) { throw "git archive failed for $CorePath" }
 }
 
+# Runs a line of cmd in a folder with no window, and stops it when
+# it takes too long.
+function Invoke-Batch {
+  param([string]$Folder, [string]$Log, [string]$Line, [int]$TimeoutSeconds)
+  $process = Start-Process -FilePath $env:ComSpec -ArgumentList "/d /c `"$Line > `"$log`" 2>&1`"" -WorkingDirectory $Folder -WindowStyle Hidden -PassThru
+  # Windows PowerShell only knows the exit code later if this was read now.
+  $null = $process.Handle
+  $inTime = $process.WaitForExit($TimeoutSeconds * 1000)
+  if (-not $inTime) {
+    taskkill.exe /pid $process.Id /t /f | Out-Null
+    Write-Host "       Stopped after $TimeoutSeconds seconds."
+  }
+  # Shared, because a program that got away can still have the log open.
+  $reader = New-Object IO.StreamReader ([IO.File]::Open($log, 'Open', 'Read', 'ReadWrite'))
+  try { $text = $reader.ReadToEnd() } finally { $reader.Dispose() }
+  [pscustomobject]@{ Exit = if ($inTime) { $process.ExitCode }; Text = $text }
+}
+
+# Copies a script with one piece of text in it replaced, the first of as many
+# as expected. Every other byte stays, line endings too.
+function Copy-Replaced {
+  param([string]$Source, [string]$Destination, [string]$Old, [string]$New, [int]$Expected = 1)
+  $latin1 = [Text.Encoding]::GetEncoding(28591)
+  $text = $latin1.GetString([IO.File]::ReadAllBytes($Source))
+  $count = ([regex]::Matches($text, [regex]::Escape($Old))).Count
+  if ($count -ne $Expected) { throw "Expected $Expected of '$Old' in $Source, found $count." }
+  $at = $text.IndexOf($Old, [StringComparison]::Ordinal)
+  [IO.File]::WriteAllBytes($Destination, $latin1.GetBytes($text.Substring(0, $at) + $New + $text.Substring($at + $Old.Length)))
+}
+
 function Test-That {
   param([string]$Name, [scriptblock]$Condition)
   $passed = $false
