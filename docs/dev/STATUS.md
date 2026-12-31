@@ -13,10 +13,10 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`.
 ## Current state
 
 - **Item in hand:** item 3, the installer in current PowerShell. The owner started it on 2026-12-31.
-- **Phase:** 4, waiting for the owner to choose the approach. Nothing is built.
+- **Phase:** 4 is done: the owner chose the approach on 2026-12-31. Phase 5 has not started. Nothing is built.
 - **Last completed:** item 2, on 2026-12-31. The owner had every finding of its review fixed.
 - **Models:** the owner said on 2026-12-31 that nothing runs on Fable. The session runs on Opus and writes the code, and subagents follow the routing table in `CLAUDE.md`.
-- **Next:** the owner chooses the approach at the end of phase 4.
+- **Next:** the owner says when implementation, phase 5, begins.
 
 ## Decisions for the item in hand
 
@@ -33,8 +33,16 @@ Keep here, in a few lines: the owner's answers from phase 3, the approach the ow
   - Smallest change: a straight port. The `set X=value` lines stay as users know them. One fast test with a stand-in for Cygwin's setup; the install test installs twice more over the first install and runs the new updater.
   - Clean structure: a function for each stage, tested one by one. The settings become `$X = 'value'`. Two fast tests; changed settings are tested by hand and on GitHub only.
   - Security first: every step of a redirect must be HTTPS, a file is locked from its check to its use, and the zip's list is read for paths that leave the folder. One fast test runs on today's installer and on the new one, a second tries hostile downloads, and the install test runs the new updater.
-  - Recommended: security first, with the `set` lines of the first proposal.
-  - All three proposed the Windows signature for Cygwin's setup. Cygwin's own key is better: it is the project's and not a person's, and it was there before.
+- **Chosen by the owner on 2026-12-31: security first, with the settings lines as users know them.**
+  - **File:** a batch part with the `set X=value` lines, the choice of PowerShell by full path (`powershell.exe`, else `pwsh.exe`), and nothing of the command line passed on as code; then PowerShell, a function for each stage.
+  - **Downloads:** HTTPS at every step of a redirect, TLS 1.2 or newer, a complete file, or the install stops. `file:///` is for the skeleton only, and is copied. The proxy goes to the downloads and to Cygwin's setup.
+  - **Cygwin's setup:** Cygwin's own key, built into the installer. The file is held open from the check until it has run.
+  - **The zip:** opens, has one top folder, and holds no path or link that leaves the install, read with the same `bsdtar` that unpacks it.
+  - **Generated files:** the updater downloads with `curl -q` and checks Cygwin's setup before it runs it; `portable-init.sh` unpacks only a complete download and fetches the fixed `apt-cyg` when it is missing. The launcher does not change.
+  - **Tests:** `tests/golden/` with today's three generated files; a fast test with a stand-in for Cygwin's setup, on today's installer and the new one; a fast test of hostile downloads and files; the install test also runs the new updater. No switch in the installer turns a check off.
+- **Order:** the stand-in test and the golden files, passing on today's installer; the port, with the golden files unchanged; the download checks, seen to fail first; the hostile input, seen to fail first; the generated files, with their golden files changed in the same commit; documents, workflow, all gates, and one install with 5.1 made unavailable.
+- **To settle while building:** how the updater, a batch file, checks Cygwin's key: `gpgv` of the install if it is there, else PowerShell. What `bsdtar` prints for odd names. How `HttpClient` behaves in 5.1.
+- All three proposed the Windows signature for Cygwin's setup. Cygwin's own key is better: it is the project's and not a person's, and it was there before.
 - **Tried for the design:** asked for TLS 1.2 or newer, both PowerShells refuse the TLS 1.1 address. 5.1 follows a redirect from HTTPS to HTTP and 7 refuses it, so the installer has to look at every step. A file held open for reading only cannot be swapped and still runs. `[IO.Directory]::Delete` on a link removes the link and not what it points to. Cygwin's setup takes `--proxy host:port`.
 
 Found in phase 2, on 2026-12-31. **Tried** means it was run, the rest was read.
