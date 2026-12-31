@@ -39,7 +39,7 @@ The owner set this on 2026-12-30. The work is the installer, how it unpacks the 
   - **Earlier proposal:** plan task 1.
   - **Known traps:** `tests/Test-Lock.ps1` expects a waiting test to start within 60 seconds of the lock being released, so anything new runs after the lock is held and is quick. Confirm `--no-write-registry` against the live `setup-x86_64.exe`, not from memory.
 
-- [ ] **2. A check that an older install still works**
+- [x] **2. A check that an older install still works**
   - **Goal:** a second test installs with the installer and skeleton that are on `master` today, updates that install to the skeleton on disk the way its own `portable-init.sh` does, and shows it still starts and still finds its home. It runs as a gate named `compat` in both repositories and in both workflows, under the same lock as the install test.
   - **Already decided:** design 8.
   - **Repositories:** both. This item is finished before any item changes what the skeleton ships.
@@ -105,7 +105,7 @@ The owner set this on 2026-12-30. The work is the installer, how it unpacks the 
   - **Repositories:** both.
   - **Done when:** `install` and `compat` pass, with checks that no item has its own permissions, that the reset runs once, and that lftp, home and root are right after a rename.
   - **Earlier proposal:** plan task 6.
-  - **Known traps:** installs in use run `system/.core-cleanup` at every start with their old mount table, so it cannot assume `noacl`. Measured: the reset takes about six seconds on a fresh install.
+  - **Known traps:** installs in use run `system/.core-cleanup` at every start with their old mount table, so it cannot assume `noacl`. Measured: the reset takes about six seconds on a fresh install. `tests/Test-Compat.ps1` always tells the old updater not to update Cygwin, though its default is to do so, so it does not show what a Cygwin update does to the permissions of an install in use.
 
 - [ ] **7. Removing what an install leaves outside**
   - **Goal:** a helper in `help` removes the registry value and the `lftpsync` scheduled task that belong to this folder, and no other install's. `help/remove usb.cmd` closes only programs that run from this folder. The WinSCP extension finds `schtasks` without a fixed `C:` drive.
@@ -173,14 +173,15 @@ Found while reading the code on 2026-12-28. None is an item yet. Fold one into t
 - `:download_with_vbs` uses `%INSTALL_ROOT%`, which is never set. Item 3 covers it.
 - The 32-bit branch goes: the owner called 32-bit support obsolete on 2026-12-30. Item 3 covers it.
 - `README.md` names a different mirror from the installer, and says the terminal is ConEmu when the default is mintty. The ConEmu part belongs to the item under "Set aside by the owner".
-- The update path (`LFTP4WIN-updater.cmd`, and `CORE_UPDATE` in `portable-init.sh`) has no test. Item 2 covers part of it.
+- `tests/Test-Compat.ps1` tests the update of the skeleton with the updater of an old install. Two parts of the update path have no test: updating Cygwin itself, and the updater that today's installer writes.
+- A file that is taken out of the skeleton or renamed stays in installs in use unless `system/.core-cleanup` removes it. No test notices a forgotten line there: `tests/Test-Compat.ps1` checks that what the skeleton has arrives, not that what it no longer has is gone.
 - Found on 2026-12-29 by reading, not run: `system/.core-cleanup` removes `../docs`, `../README.md`, `../LICENSE.txt` and `../.gitattributes` relative to the working directory. Cygwin's `/etc/profile` changes to `$HOME` first, unless `CHERE_INVOKING` is set outside. With it set, those paths are beside wherever the launcher was started. `CHERE_INVOKING` is not in the design's list of outside variables. Item 5 covers it.
 
 ## The owner's steps
 
 These need no run of feature-dev, and no agent does them unasked.
 
-- **Pushing.** Nothing is pushed. `pre-push` refuses until the owner runs `git config userdocs.allowPush true` in each repository. Design 10 gives the order: the installer's first four commits reach `master` before the skeleton's, because the skeleton's workflow needs `tests/Test-Install.ps1` on the installer branch it pairs with.
+- **Pushing.** Nothing is pushed. `pre-push` refuses until the owner runs `git config userdocs.allowPush true` in each repository. Design 10 gives the order: the installer's commits up to and including item 2 reach `master` before the skeleton's, because the skeleton's workflow needs `tests/Test-Install.ps1` and `tests/Test-Compat.ps1` on the installer branch it pairs with.
 - **After the first push:** watch the workflows run on GitHub for the first time, then download the skeleton's branch zip and confirm that `export-ignore` leaves the same files out as `git archive` does.
 - **Registry values left by test installs** on the development PC: say whether they are to be removed. Item 1 makes the test clean up after itself.
 - **The manual check** in design 9, once milestone 1 is built.

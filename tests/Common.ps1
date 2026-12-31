@@ -51,7 +51,8 @@ function New-InstallFolder {
   } else {
     New-Item -ItemType Directory -Path $Path | Out-Null
   }
-  (Resolve-Path -LiteralPath $Path).Path
+  # Without the backslash that Resolve-Path keeps, so that a name can be added to.
+  (Resolve-Path -LiteralPath $Path).Path.TrimEnd('\')
 }
 
 # Packs a local LFTP4WIN-CORE checkout the same way GitHub packs master.zip.
@@ -59,6 +60,7 @@ function New-InstallFolder {
 # that this zip was unpacked and not another.
 function New-CoreArchive {
   param([Parameter(Mandatory)][string]$CorePath, [Parameter(Mandatory)][string]$Destination, [string]$Marker)
+  $CorePath = (Resolve-Path -LiteralPath $CorePath).Path
   $folder = 'LFTP4WIN-CORE-master/'
   $add = if ($Marker) { "--prefix=${folder}system/", "--add-file=$Marker" }
   # "git stash create" returns a commit holding the tracked files as they are

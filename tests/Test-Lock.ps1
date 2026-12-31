@@ -25,7 +25,10 @@ $ran = Join-Path $work 'ran.txt'
 Set-Content -LiteralPath $stub -Value "@echo ran> `"$ran`"", '@exit /b 1'
 Set-Content -LiteralPath (Join-Path $work 'full\file.txt') -Value 'not empty'
 
-# Windows takes TMP before TEMP. The tests started below inherit both.
+# Windows takes TMP before TEMP. The tests started below inherit both. They are
+# put back at the end, for whoever runs this in an open window.
+$savedTmp = $env:TMP
+$savedTemp = $env:TEMP
 $env:TMP = $env:TEMP = Join-Path $work 'temp'
 # The same name as in Common.ps1.
 $lockPath = Join-Path ([IO.Path]::GetTempPath()) 'lftp4win-install-test.lock'
@@ -35,10 +38,12 @@ function Test-That {
   if ($Passed) { Write-Host "[PASS] $Name" } else { Write-Host "[FAIL] $Name"; $script:failed++ }
 }
 
-$held = [IO.File]::Open($lockPath, 'OpenOrCreate', 'ReadWrite', 'None')
+$held = $null
 $waiting = $null
 
 try {
+  $held = [IO.File]::Open($lockPath, 'OpenOrCreate', 'ReadWrite', 'None')
+
   Write-Host '== Lock held, no waiting allowed'
   $output = pwsh -NoProfile -File $testInstall -InstallerPath $stub -InstallDir (Join-Path $work 'refused') -LockTimeoutMinutes 0 2>&1 | Out-String
   Test-That 'exits with code 3' ($LASTEXITCODE -eq 3)
@@ -58,7 +63,9 @@ try {
   Start-Sleep -Seconds 8
   Test-That 'is still waiting while the lock is held' (-not $waiting.HasExited -and -not (Test-Path -LiteralPath $ran))
 } finally {
-  $held.Dispose()
+  if ($held) { $held.Dispose() }
+  $env:TMP = $savedTmp
+  $env:TEMP = $savedTemp
 }
 
 Write-Host '== Lock released'

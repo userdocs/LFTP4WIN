@@ -82,7 +82,7 @@ try {
   $coreZip = $null
   if ($CorePath) {
     $coreZip = Join-Path $tempRoot "lftp4win-core-$runId.zip"
-    New-CoreArchive -CorePath (Resolve-Path -LiteralPath $CorePath).Path -Destination $coreZip
+    New-CoreArchive -CorePath $CorePath -Destination $coreZip
     $CoreUrl = ([Uri]$coreZip).AbsoluteUri
   }
 

@@ -6,6 +6,7 @@
 .DESCRIPTION
   Dot-source this file. Test-Install.ps1 takes one snapshot before an install
   and one after the first start, and every difference is a failed check.
+  Test-Compat.ps1 uses it to put the registry back.
   tests/Test-Outside.ps1 checks the functions without installing anything.
 
   A snapshot is a hashtable. The name of an entry says what it is, for example

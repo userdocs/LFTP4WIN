@@ -81,8 +81,7 @@ $userFiles = @(
   'system\scripts\queue\jobs.sh'
 )
 
-# In the skeleton, but not in an install: the first four are for people who look
-# at the repository, and .core-cleanup removes the last one.
+# In the skeleton, but not in an install. .core-cleanup removes them.
 $notInstalled = '^(\.gitattributes|LICENSE\.txt|README\.md|docs/.*|system/scripts/install\.iperf\.sh)$'
 
 $lock = Enter-InstallTestLock -TimeoutMinutes $LockTimeoutMinutes
@@ -101,6 +100,8 @@ try {
   $work = New-InstallFolder -Path (Join-Path $tempRoot "lftp4win-compat-$runId")
   if (-not $InstallDir) { $InstallDir = New-InstallFolder -Path (Join-Path $work 'LFTP4WIN') }
   $movedDir = "$InstallDir-moved"
+  # An earlier run can leave it, and the install would be moved into it.
+  if (Test-Path -LiteralPath $movedDir) { throw "There is a folder already where the test would move the install: $movedDir" }
 
   # The old installer writes its folder to the registry, and cygwin1.dll writes
   # it once for each place the folder has been.
@@ -123,23 +124,26 @@ try {
     # Windows PowerShell only knows the exit code later if this was read now.
     $null = $process.Handle
     $inTime = $process.WaitForExit($TimeoutSeconds * 1000)
-    if (-not $inTime) { taskkill.exe /pid $process.Id /t /f | Out-Null }
-    [pscustomobject]@{
-      Exit = if ($inTime) { $process.ExitCode } else { "none after $TimeoutSeconds seconds" }
-      Text = [IO.File]::ReadAllText($log)
+    if (-not $inTime) {
+      taskkill.exe /pid $process.Id /t /f | Out-Null
+      Write-Host "       Stopped after $TimeoutSeconds seconds."
     }
+    # Shared, because a program that got away can still have the log open.
+    $reader = New-Object IO.StreamReader ([IO.File]::Open($log, 'Open', 'Read', 'ReadWrite'))
+    try { $text = $reader.ReadToEnd() } finally { $reader.Dispose() }
+    [pscustomobject]@{ Exit = if ($inTime) { $process.ExitCode }; Text = $text }
   }
 
   # Copies a script with one piece of text in it replaced, the first of as many
   # as expected. Every other byte stays, line endings too.
   function Copy-Replaced {
     param([string]$Source, [string]$Destination, [string]$Old, [string]$New, [int]$Expected = 1)
-    $bytes = [Text.Encoding]::GetEncoding(28591)
-    $text = $bytes.GetString([IO.File]::ReadAllBytes($Source))
+    $latin1 = [Text.Encoding]::GetEncoding(28591)
+    $text = $latin1.GetString([IO.File]::ReadAllBytes($Source))
     $count = ([regex]::Matches($text, [regex]::Escape($Old))).Count
     if ($count -ne $Expected) { throw "Expected $Expected of '$Old' in $Source, found $count." }
     $at = $text.IndexOf($Old, [StringComparison]::Ordinal)
-    [IO.File]::WriteAllBytes($Destination, $bytes.GetBytes($text.Substring(0, $at) + $New + $text.Substring($at + $Old.Length)))
+    [IO.File]::WriteAllBytes($Destination, $latin1.GetBytes($text.Substring(0, $at) + $New + $text.Substring($at + $Old.Length)))
   }
 
   # The lines that say something went wrong. bash always prints the first two
@@ -148,27 +152,29 @@ try {
     param([string]$Text)
     @($Text -split '\r?\n' | Where-Object {
       $_ -notmatch 'cannot set terminal process group|no job control in this shell' -and
-      $_ -match 'command not found|No such file|syntax error|[Pp]ermission denied|cannot |not recognized|: line \d+:|^bsdtar: |^curl: '
+      $_ -match 'command not found|No such file|syntax error|permission denied|invalid fstab|cannot |not recognized|: line \d+:|^bsdtar: |^curl: '
     })
   }
 
   # Starts the install with one of its own launchers. The line that would open a
-  # window runs the probe instead, in the environment the launcher made.
+  # window runs the probe instead, in the environment the launcher made. bash has
+  # no path in front, as in the WinSCP commands, so that a wrong PATH shows.
   function Test-Start {
     param([string]$When, [string]$Launcher, [string]$WindowLine)
     Write-Host ''
     Write-Host "== Start $When, with $Launcher"
     $copy = 'compat-start.cmd'
-    $run = $null
     try {
-      Copy-Replaced -Source "$InstallDir\$Launcher" -Destination "$InstallDir\$copy" -Old $WindowLine -New "`"%LFTP4WIN_ROOT%\bin\bash`" -li `"$probe`""
-      $run = Invoke-Batch -Name "start-$($results.Count)" -Line ".\$copy < nul" -TimeoutSeconds 120
+      Copy-Replaced -Source "$InstallDir\$Launcher" -Destination "$InstallDir\$copy" -Old $WindowLine -New "bash -li `"$probe`""
     } catch {
-      Write-Host "       $($_.Exception.Message)"
+      $reason = $_.Exception.Message
+      Test-That "${When}: the launcher is as this test knows it" { throw $reason }
+      return
     }
+    $run = Invoke-Batch -Name "start $When".Replace(' ', '-') -Line ".\$copy < nul" -TimeoutSeconds 120
     $found = @{}
-    if ($run) { foreach ($match in [regex]::Matches($run.Text, '(?m)^probe-(\w+)=(.*?)\r?$')) { $found[$match.Groups[1].Value] = $match.Groups[2].Value } }
-    $errors = @(if ($run) { Get-ErrorLine -Text $run.Text })
+    foreach ($match in [regex]::Matches($run.Text, '(?m)^probe-(\w+)=(.*?)\r?$')) { $found[$match.Groups[1].Value] = $match.Groups[2].Value }
+    $errors = @(Get-ErrorLine -Text $run.Text)
     $errors | ForEach-Object { Write-Host "       $_" }
     $homeDir = "$(Get-OutsideRealPath -Path $InstallDir)\home"
 
@@ -181,7 +187,7 @@ try {
     Test-That "${When}: lftp runs" { $found['lftp'] -like 'LFTP*' }
     Test-That "${When}: the shell has the functions the WinSCP commands use" { $found['functions'] -eq 'function function' }
     Test-That "${When}: ssh-pageant is there" { $found['agent'] -eq 'yes' }
-    Test-That "${When}: nothing went wrong on the way" { $run -and -not $errors.Count }
+    Test-That "${When}: nothing went wrong on the way" { -not $errors.Count }
   }
 
   function Test-FromTerminal {
@@ -201,11 +207,12 @@ try {
   # Updates the install with its own updater. The answers are: do not update
   # Cygwin, do not skip the skeleton.
   function Test-Update {
-    param([string]$When)
+    param([string]$When, [hashtable]$UserHashes)
     Write-Host ''
     Write-Host "== The $When"
     $marker = "$InstallDir\system\$markerName"
     if (Test-Path -LiteralPath $marker) { Remove-Item -LiteralPath $marker -Force }
+    $started = Get-Date
     $run = Invoke-Batch -Name $When.Replace(' ', '-') -Line ".\LFTP4WIN-updater.cmd < `"$answers`"" -TimeoutSeconds 300
     $errors = @(Get-ErrorLine -Text $run.Text)
     $errors | ForEach-Object { Write-Host "       $_" }
@@ -213,12 +220,20 @@ try {
     Test-That "${When}: the new skeleton was unpacked" { [IO.File]::ReadAllText($marker).Trim() -eq $runId }
     Test-That "${When}: nothing went wrong on the way" { -not $errors.Count }
     $now = Get-UserFileHash
-    foreach ($file in $userFiles) { Test-That "${When}: keeps the user's $file" { $now[$file] -eq $userHashes[$file] } }
+    foreach ($file in $userFiles) { Test-That "${When}: keeps the user's $file" { $now[$file] -eq $UserHashes[$file] } }
+    $differences = @(Get-SkeletonDifference -Zip $newZip -Since $started)
+    $differences | Select-Object -First 20 | ForEach-Object { Write-Host "       $_" }
+    Test-That "${When}: every file of the skeleton arrived" { -not $differences.Count }
   }
 
-  # The files of the zip that the install does not have, or has differently.
+  # The files of the zip that the install does not have, or has differently, or
+  # has from before. An update gives every file it writes the time of that moment.
+  # A new exclude list that names too much shows only by the time, because the
+  # files are there from the update before.
   function Get-SkeletonDifference {
-    param([string]$Zip)
+    param([string]$Zip, [datetime]$Since)
+    # Not every file system keeps a time to the second.
+    $Since = $Since.AddSeconds(-2)
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $sha = [Security.Cryptography.SHA256]::Create()
     $archive = [IO.Compression.ZipFile]::OpenRead($Zip)
@@ -232,7 +247,8 @@ try {
         if (-not (Test-Path -LiteralPath $path)) { "$name is missing"; continue }
         $stream = $entry.Open()
         try { $hash = [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '') } finally { $stream.Dispose() }
-        if ((Get-FileHash -LiteralPath $path).Hash -ne $hash) { "$name is not the new one" }
+        if ((Get-FileHash -LiteralPath $path).Hash -ne $hash) { "$name is not the new one"; continue }
+        if ((Get-Item -LiteralPath $path -Force).LastWriteTime -lt $Since) { "$name was left as it was" }
       }
     } finally {
       $archive.Dispose()
@@ -246,7 +262,7 @@ try {
   $newZip = Join-Path $work 'new-core.zip'
   $markerName = '.compat-marker'
   [IO.File]::WriteAllText("$work\$markerName", $runId)
-  New-CoreArchive -CorePath (Resolve-Path -LiteralPath $CorePath).Path -Destination $newZip -Marker "$work\$markerName"
+  New-CoreArchive -CorePath $CorePath -Destination $newZip -Marker "$work\$markerName"
 
   $download = Join-Path $work 'old-installer.cmd'
   Invoke-WebRequest -Uri "https://raw.githubusercontent.com/userdocs/LFTP4WIN/$oldInstaller/LFTP4WIN-installer.cmd" -OutFile $download -UseBasicParsing
@@ -298,10 +314,8 @@ echo "probe-end=yes"
     Test-FromTerminal -When 'before the update'
     $userHashes = Get-UserFileHash
 
-    Test-Update -When 'first update'
-    $differences = @(Get-SkeletonDifference -Zip $newZip)
-    $differences | Select-Object -First 20 | ForEach-Object { Write-Host "       $_" }
-    Test-That 'first update: every file of the skeleton arrived' { -not $differences.Count }
+    Test-Update -When 'first update' -UserHashes $userHashes
+
     # The old updater reads one line of this and gives it to Cygwin's setup.
     Test-That 'first update: the package list is one line the old updater can read' {
       $lines = @([IO.File]::ReadAllText("$InstallDir\system\.core-update-requirements").Trim() -split '\r?\n')
@@ -314,7 +328,7 @@ echo "probe-end=yes"
     Move-Item -LiteralPath $InstallDir -Destination $movedDir
     $InstallDir = $movedDir
     # The updater goes first, because it is the one that writes no mount table.
-    Test-Update -When 'second update, in a renamed folder'
+    Test-Update -When 'second update, in a renamed folder' -UserHashes $userHashes
     Test-FromTerminal -When 'after the second update'
   } else {
     ($install.Text -split '\r?\n') | Select-Object -Last 15 | ForEach-Object { Write-Host "       $_" }
