@@ -13,10 +13,10 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`.
 ## Current state
 
 - **Item in hand:** item 2, a check that an older install still works. The owner started it on 2026-12-31.
-- **Phase:** 4 is done: the owner chose the approach on 2026-12-31. Phase 5 has not started. Nothing is built.
+- **Phase:** 6. Built on 2026-12-31. Three reviewers read it, and the owner decides what happens to their findings.
 - **Last completed:** item 1, on 2026-12-31.
 - **Models:** the owner said on 2026-12-31 that nothing runs on Fable. The session runs on Opus and writes the code, and subagents follow the routing table in `CLAUDE.md`.
-- **Next:** the owner says when implementation, phase 5, begins.
+- **Next:** the owner's decision on the findings of phase 6, below.
 
 ## Decisions for the item in hand
 
@@ -32,7 +32,17 @@ Keep here, in a few lines: the owner's answers from phase 3, the approach the ow
   - Stages of `tests/Test-Compat.ps1`: old install; start from the terminal launcher; plant user settings; update 1; start from the terminal launcher and from `Double Click Me`; rename the folder; update 2; start again. Each start checks home, `getent`, `ssh -G`, `lftp`, the shell functions, the ssh-pageant socket and the output for errors. Each update checks the marker and the planted settings, and the first compares every shipped file. The user name is not checked, because item 4 changes it.
   - Workflows: one job with a matrix of the two scripts, a runner each, 30 minutes.
 - **Order:** see `Test-Lock.ps1` fail for want of `-LockPath`; take out `Common.ps1` and show that the install test does the same as before; write `Test-Compat.ps1` and see its checks fail against a scratch clone of the skeleton with breaks in it; gates, workflows, documents.
-- **Not measured:** an old install after its folder is renamed. If that fails today, it is a finding for the owner, not something to work around.
+- **Built in another way than proposed:** there is no `-LockPath`. `tests/Test-Lock.ps1` gives itself and the tests it starts a temp folder of their own, and the lock file is in there. It does the same without a new option. `tests/Common.ps1` also has `New-InstallFolder`.
+- **Measured since:** an old install still works after its folder is renamed and it is updated there. The time an install takes is the Cygwin download: 156 to 250 s on one day.
+- **Phase 6, findings that wait for the owner.** None is critical.
+  - The probe starts `bash` by its full path, so a launcher that loses `PATH` passes. The WinSCP commands call a bare `bash`.
+  - A new exclude list that names too much passes, because the files are already there from the first update. The time of each file would show it.
+  - A `-moved` folder left from an earlier run is taken over, and a `\` at the end of `-InstallDir` puts the new name inside the folder.
+  - After `Test-Lock.ps1` in an open PowerShell window, `TEMP` names a deleted folder, and the next install test there waits an hour.
+  - A program that outlives its time limit can keep the log open, and the test then stops with a misleading error.
+  - `invalid fstab` is not in the list of error texts. One launcher that cannot be prepared gives nine failed checks. A time limit that ran out is not shown. The start logs have numbers for names.
+  - The order of landing in the backlog names only `Test-Install.ps1`.
+  - Not covered, for the items they concern: an update of Cygwin itself on an old install (item 6), and a file taken out of the skeleton without a line in `.core-cleanup`.
 
 Measured on 2026-12-31 with a throwaway old install, for whoever builds it:
 
@@ -64,6 +74,7 @@ Measured on 2026-12-31 with a throwaway old install, for whoever builds it:
 
 ## Latest verification
 
+- 2026-12-31, item 2, each repository on its own. Here: `install` (52 of 52), `compat` (71 of 71), `lock`, `outside` and `actions` pass. Skeleton: `install`, `compat` and `actions` pass, with the same counts. On a clone of the skeleton with breaks in it, under Windows PowerShell, 31 of the 71 fail, each where its break should show. `zizmor` 1.34.0 finds nothing in either workflow. The workflows have not run on GitHub.
 - 2026-12-31, item 1, each repository on its own. Before the option was added, `install` failed on `setup\rootdir`, `setup\x86_64\rootdir` and the updater check, and on nothing else. As finished, here: `install` (52 of 52), `lock`, `outside` and `actions` pass. Skeleton: `install` (52 of 52) and `actions` pass. An install through a junction also passes 52 of 52. The generated updater was read, not run.
 - 2026-12-29, after the move to feature-dev: `actions` passes in both repositories. `install` and `lock` were not run again: no installer file, test or shipped skeleton file changed. `git archive` of the skeleton holds nothing under `docs/dev`.
 - 2026-12-28, on the files of the tooling commit, each repository run on its own. Here: `install` (49 of 49 checks), `lock` and `actions` pass. Skeleton: `install` (49 of 49) and `actions` pass.

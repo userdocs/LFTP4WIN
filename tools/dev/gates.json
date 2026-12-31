@@ -1,6 +1,7 @@
 {
   "gates": {
     "install": "./tests/Test-Install.ps1 -CorePath ../LFTP4WIN-CORE",
+    "compat": "./tests/Test-Compat.ps1 -CorePath ../LFTP4WIN-CORE",
     "lock": "./tests/Test-Lock.ps1",
     "outside": "./tests/Test-Outside.ps1"
   }

@@ -40,13 +40,14 @@ One Windows batch file, `LFTP4WIN-installer.cmd`, that installs a portable Cygwi
 ```powershell
 pwsh tests/Test-Install.ps1 -CorePath ../LFTP4WIN-CORE         # a real install into a temp folder
 pwsh tests/Test-Install.ps1 -CorePath ../LFTP4WIN-CORE -Keep   # the same, keeping the install to look at
+pwsh tests/Test-Compat.ps1 -CorePath ../LFTP4WIN-CORE          # an older install, updated to the skeleton on disk
 ```
 
-**One install at a time.** Never start a second install test, or the `install` gate of the other repository, while one is running: run the two repositories' gates one after the other. The test holds a lock for this, so a second one waits for the first and then runs (`-LockTimeoutMinutes`, 60 by default; exit code 3 when it gives up). `tests/Test-Lock.ps1` checks the lock.
+**One install at a time.** Both tests above make a real install. Never start a second one, or the `install` or `compat` gate of the other repository, while one is running: run the two repositories' gates one after the other. The tests hold a lock for this, so a second one waits for the first and then runs (`-LockTimeoutMinutes`, 60 by default; exit code 3 when it gives up). `tests/Test-Lock.ps1` checks the lock.
 
-The test needs the skeleton checked out beside this repository, and a connection to download Cygwin. A Cygwin setup window opens while it runs, for about five minutes. `-CorePath` takes the skeleton's tracked files as they are on disk, so a new file there must be added with `git add` to be included.
+The tests need the skeleton checked out beside this repository, and a connection to download Cygwin. A Cygwin setup window opens while each runs, for about five minutes. `-CorePath` takes the skeleton's tracked files as they are on disk, so a new file there must be added with `git add` to be included.
 
-`.github/workflows/test-install.yml` runs the same test on a Windows runner, here and in the skeleton, each with the other's branch of the same name when there is one, else `master`.
+`.github/workflows/test-install.yml` runs the same two tests, each on a Windows runner of its own, here and in the skeleton, each with the other's branch of the same name when there is one, else `master`.
 
 ### Verification gates
 
@@ -55,7 +56,7 @@ pwsh tools/dev/verify.ps1             # every gate
 pwsh tools/dev/verify.ps1 actions     # any subset, while iterating
 ```
 
-Gates are listed in `tools/dev/gates.json`: `install` runs the test above, `lock` checks that two installs cannot run at once, `outside` checks `tests/Outside.ps1`, which tells the install test what changed outside the install folder, and `actions`, which checks GitHub Actions, is always added. The script runs them in parallel, prints one `PASS`/`FAIL` line each with the end of any failing log, and writes full logs to `.verify/<gate>.log`.
+Gates are listed in `tools/dev/gates.json`: `install` and `compat` run the two tests above, one after the other, `lock` checks that two installs cannot run at once, `outside` checks `tests/Outside.ps1`, which tells the install test what changed outside the install folder, and `actions`, which checks GitHub Actions, is always added. The script runs them in parallel, prints one `PASS`/`FAIL` line each with the end of any failing log, and writes full logs to `.verify/<gate>.log`.
 
 **Output discipline:** never stream raw build output into an agent's context. Search the log instead.
 

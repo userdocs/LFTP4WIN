@@ -57,36 +57,14 @@ $ErrorActionPreference = 'Stop'
 
 if ($CorePath -and $CoreUrl) { throw 'Use -CorePath or -CoreUrl, not both.' }
 
+. (Join-Path $PSScriptRoot 'Common.ps1') -TestTitle 'Install test'
 . (Join-Path $PSScriptRoot 'Outside.ps1')
 
 $InstallerPath = (Resolve-Path -LiteralPath $InstallerPath).Path
 $tempRoot = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [IO.Path]::GetTempPath() }
 $runId = [Guid]::NewGuid().ToString('N').Substring(0, 8)
 
-# ---------------------------------------------------------------------------
-# One install test at a time on this machine
-# ---------------------------------------------------------------------------
-# The lock is a file held open for this script alone. Windows lets go of it
-# when the script ends, however it ends. tests/Test-Lock.ps1 uses the same path.
-$lockPath = Join-Path ([IO.Path]::GetTempPath()) 'lftp4win-install-test.lock'
-$lock = $null
-$lockDeadline = [DateTime]::UtcNow.AddMinutes($LockTimeoutMinutes)
-$saidWaiting = $false
-while (-not $lock) {
-  try {
-    $lock = [IO.File]::Open($lockPath, 'OpenOrCreate', 'ReadWrite', 'None')
-  } catch [IO.IOException] {
-    if ([DateTime]::UtcNow -ge $lockDeadline) {
-      Write-Host "Another install test is running, and it did not finish within $LockTimeoutMinutes minutes. Nothing was installed."
-      exit 3
-    }
-    if (-not $saidWaiting) {
-      Write-Host 'Another install test is running. Waiting for it to finish...'
-      $saidWaiting = $true
-    }
-    Start-Sleep -Seconds 5
-  }
-}
+$lock = Enter-InstallTestLock -TimeoutMinutes $LockTimeoutMinutes
 
 # Set before anything can fail, because the clean-up at the end reads them.
 $outsideBefore = $null
@@ -94,34 +72,17 @@ $installRoots = @()
 
 try {
   if (-not $InstallDir) { $InstallDir = Join-Path $tempRoot "lftp4win-test-$runId" }
-  if (Test-Path -LiteralPath $InstallDir) {
-    if (Get-ChildItem -LiteralPath $InstallDir -Force | Select-Object -First 1) {
-      throw "Install folder is not empty: $InstallDir"
-    }
-  } else {
-    New-Item -ItemType Directory -Path $InstallDir | Out-Null
-  }
-  $InstallDir = (Resolve-Path -LiteralPath $InstallDir).Path
+  $InstallDir = New-InstallFolder -Path $InstallDir
 
   # Taken with the lock held, so that no other install test is in it.
   # Cygwin setup writes the folder as it is given, cygwin1.dll where it really is.
   $installRoots = @($InstallDir, (Get-OutsideRealPath -Path $InstallDir) | ForEach-Object { Join-Path $_ 'system' })
   $outsideBefore = Get-OutsideState
 
-  # ---------------------------------------------------------------------------
-  # Pack the local LFTP4WIN-CORE checkout the same way GitHub packs master.zip
-  # ---------------------------------------------------------------------------
   $coreZip = $null
   if ($CorePath) {
-    $CorePath = (Resolve-Path -LiteralPath $CorePath).Path
     $coreZip = Join-Path $tempRoot "lftp4win-core-$runId.zip"
-    # "git stash create" returns a commit holding the tracked files as they are
-    # on disk, without changing the checkout. It prints nothing when the
-    # checkout has no changes.
-    $tree = git -C $CorePath stash create 2>$null
-    if (-not $tree) { $tree = 'HEAD' }
-    git -C $CorePath archive --format=zip --prefix=LFTP4WIN-CORE-master/ -o $coreZip $tree
-    if ($LASTEXITCODE -ne 0) { throw "git archive failed for $CorePath" }
+    New-CoreArchive -CorePath (Resolve-Path -LiteralPath $CorePath).Path -Destination $coreZip
     $CoreUrl = ([Uri]$coreZip).AbsoluteUri
   }
 
@@ -155,22 +116,6 @@ try {
   # ---------------------------------------------------------------------------
   # Checks
   # ---------------------------------------------------------------------------
-  $results = New-Object System.Collections.Generic.List[object]
-
-  function Test-That {
-    param([string]$Name, [scriptblock]$Condition)
-    $passed = $false
-    $detail = ''
-    try { $passed = [bool](& $Condition) } catch { $detail = " ($($_.Exception.Message))" }
-    $results.Add([pscustomobject]@{ Name = $Name; Passed = $passed })
-    if ($passed) {
-      Write-Host "[PASS] $Name"
-    } else {
-      Write-Host "[FAIL] $Name$detail"
-      if ($env:GITHUB_ACTIONS) { Write-Host "::error title=Install test::$Name$detail" }
-    }
-  }
-
   function Get-InstallPath {
     param([string]$Relative)
     Join-Path $InstallDir $Relative
@@ -325,28 +270,11 @@ try {
   foreach ($change in $outsideChanges) { Test-That "outside: $change" { $false } }
   if (-not $outsideChanges.Count) { Test-That 'outside: nothing changed' { $true } }
 
-  # ---------------------------------------------------------------------------
-  # Summary
-  # ---------------------------------------------------------------------------
-  $failed = @($results | Where-Object { -not $_.Passed })
-  $passedCount = $results.Count - $failed.Count
-
-  Write-Host ''
-  Write-Host "$passedCount of $($results.Count) checks passed"
-
-  if ($env:GITHUB_STEP_SUMMARY) {
-    $summary = @("### Install test: $passedCount of $($results.Count) checks passed", '')
-    if ($failed.Count) {
-      $summary += '| Failed check |'
-      $summary += '| --- |'
-      $summary += $failed | ForEach-Object { "| $($_.Name) |" }
-    }
-    $summary | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8
-  }
+  $failed = Complete-Checks
 
   if ($coreZip) { Remove-Item -LiteralPath $coreZip -Force -ErrorAction SilentlyContinue }
 
-  if ($failed.Count) {
+  if ($failed) {
     Write-Host "Install kept for inspection: $InstallDir"
     exit 1
   }

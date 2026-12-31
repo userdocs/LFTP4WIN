@@ -90,12 +90,13 @@ It will present you two yes or no options.
 
 ## Testing
 
-`tests/Test-Install.ps1` does a real install into an empty temp folder and checks the result. GitHub Actions runs it on a Windows runner for every push, in this repo and in `LFTP4WIN-CORE`. Each repo is tested with the branch of the same name in the other repo when there is one, otherwise with `master`.
+`tests/Test-Install.ps1` does a real install into an empty temp folder and checks the result. `tests/Test-Compat.ps1` makes an older install, updates it with its own updater and checks that it still works. GitHub Actions runs both on Windows runners for every push, in this repo and in `LFTP4WIN-CORE`. Each repo is tested with the branch of the same name in the other repo when there is one, otherwise with `master`.
 
 To run it yourself against a local `LFTP4WIN-CORE` checkout, including changes you have not committed:
 
 ```powershell
 .\tests\Test-Install.ps1 -CorePath ..\LFTP4WIN-CORE
+.\tests\Test-Compat.ps1 -CorePath ..\LFTP4WIN-CORE
 ```
 
 Only one install test runs on a machine at a time. A second one waits for the first to finish.

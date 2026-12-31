@@ -1,7 +1,8 @@
 name: Test install
 
 # Runs the installer on a Windows runner with the skeleton from
-# https://github.com/userdocs/LFTP4WIN-CORE, then checks the result.
+# https://github.com/userdocs/LFTP4WIN-CORE, then checks the result. A second
+# job updates an older install to that skeleton and checks that it still works.
 # The skeleton branch with the same name as this branch is used when it
 # exists, so a change that spans both repositories is tested as a pair.
 
@@ -24,16 +25,22 @@ concurrency:
 
 jobs:
   install:
-    name: Install on Windows
+    name: Install on Windows (${{ matrix.test }})
     # A pull request from a branch in this repository is already tested by its push.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: windows-latest
     timeout-minutes: 30
+    # Only one install test runs on a machine at a time, so each gets its own.
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [Test-Install, Test-Compat]
     steps:
       - name: Check out LFTP4WIN
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: installer
+          persist-credentials: false
 
       - name: Pick the matching LFTP4WIN-CORE branch
         id: core
@@ -51,12 +58,15 @@ jobs:
           "ref=$ref" >> $env:GITHUB_OUTPUT
 
       - name: Check out LFTP4WIN-CORE
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: userdocs/LFTP4WIN-CORE
           ref: ${{ steps.core.outputs.ref }}
           path: core
+          persist-credentials: false
 
       - name: Install and check
         shell: pwsh
-        run: ./installer/tests/Test-Install.ps1 -CorePath core
+        env:
+          TEST: ${{ matrix.test }}
+        run: '& "./installer/tests/$env:TEST.ps1" -CorePath core'

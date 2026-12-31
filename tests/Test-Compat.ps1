@@ -1,0 +1,354 @@
+#Requires -Version 5.1
+<#
+.SYNOPSIS
+  Checks that an install people already have survives an update to the
+  LFTP4WIN-CORE skeleton on disk.
+
+.DESCRIPTION
+  Makes an install with the installer and the skeleton that were on master
+  before the work on the modernise branch, and updates it with its own updater.
+  An install in use keeps the launcher, the updater and the portable-init.sh it
+  was made with, so a new skeleton has to work with those.
+
+  The stages are: install, start, update, start both ways, rename the folder,
+  update again, start. The second update matters: an update leaves alone what
+  the exclude list already on disk names, so a fault in a new list first shows
+  one update later.
+
+  The scripts of an old install report success whatever happened. That is why
+  the checks look at what is there afterwards, and not only at exit codes.
+
+  The Cygwin packages are today's, because Cygwin's setup installs no others.
+  It needs git on PATH and internet access.
+
+.PARAMETER CorePath
+  The LFTP4WIN-CORE checkout to update to. Tracked files are taken as they are
+  on disk, committed or not. A new file is only included once it has been added
+  with "git add".
+
+.PARAMETER InstallDir
+  An empty or missing folder to install into, without spaces in the path. The
+  test renames it to the same name with "-moved" at the end. Defaults to a new
+  temp folder.
+
+.PARAMETER Keep
+  Keep the install and the logs when every check passes. They are always kept
+  when a check fails.
+
+.PARAMETER LockTimeoutMinutes
+  Only one install test runs on a machine at a time. If another is running,
+  wait this long for it to finish, then exit with code 3. Use 0 to not wait.
+
+.EXAMPLE
+  .\tests\Test-Compat.ps1 -CorePath ..\LFTP4WIN-CORE
+#>
+[CmdletBinding()]
+param(
+  [Parameter(Mandatory)][string]$CorePath,
+  [string]$InstallDir,
+  [switch]$Keep,
+  [int]$LockTimeoutMinutes = 60
+)
+
+$ErrorActionPreference = 'Stop'
+
+. (Join-Path $PSScriptRoot 'Common.ps1') -TestTitle 'Older install test'
+. (Join-Path $PSScriptRoot 'Outside.ps1')
+
+# The commits that were on master on 2026-12-31. They stay as they are when
+# master moves on, or this would no longer be an old install.
+$oldInstaller = 'acb97f07033fc08a404cd58c283f54fd322e9421'
+$oldInstallerHash = '735C9F077DD9A0373034EE520573BE0E52D19F02551519AF8471613C12754124'
+$oldCore = '6138e2892d77f59042fbf4812b3f3425644d50bc'
+# Where the old installer and its portable-init.sh get the skeleton.
+$coreUrl = 'https://github.com/userdocs/LFTP4WIN-CORE/archive/master.zip'
+
+# What an update must leave as the user has it. This is written out, and not
+# read from the exclude list, so that a name missing from the list is noticed.
+$userFiles = @(
+  'home\.bashrc'
+  'home\.ssh\config'
+  'system\applications\conemu\ConEmu.xml'
+  'system\applications\kitty\kitty.ini'
+  'system\applications\kitty\Sessions\Default%20Settings'
+  'system\applications\notepad\config.xml'
+  'system\applications\VSCode\data\user-data\User\settings.json'
+  'system\applications\winscp\WinSCP.ini'
+  'system\etc\lftp.conf'
+  'system\etc\notifications'
+  'system\scripts\lftp-conf-override.sh'
+  'system\scripts\lftpsync-config.sh'
+  'system\scripts\queue\jobs.sh'
+)
+
+# In the skeleton, but not in an install: the first four are for people who look
+# at the repository, and .core-cleanup removes the last one.
+$notInstalled = '^(\.gitattributes|LICENSE\.txt|README\.md|docs/.*|system/scripts/install\.iperf\.sh)$'
+
+$lock = Enter-InstallTestLock -TimeoutMinutes $LockTimeoutMinutes
+
+# Set before anything can fail, because the clean-up at the end reads them.
+$outsideBefore = $null
+$installRoots = @()
+$work = $null
+$finished = $false
+$savedChere = $env:CHERE_INVOKING
+
+try {
+  if ($InstallDir) { $InstallDir = New-InstallFolder -Path $InstallDir }
+  $tempRoot = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [IO.Path]::GetTempPath() }
+  $runId = [Guid]::NewGuid().ToString('N').Substring(0, 8)
+  $work = New-InstallFolder -Path (Join-Path $tempRoot "lftp4win-compat-$runId")
+  if (-not $InstallDir) { $InstallDir = New-InstallFolder -Path (Join-Path $work 'LFTP4WIN') }
+  $movedDir = "$InstallDir-moved"
+
+  # The old installer writes its folder to the registry, and cygwin1.dll writes
+  # it once for each place the folder has been.
+  $installRoots = @($InstallDir, (Get-OutsideRealPath -Path $InstallDir) | ForEach-Object { "$_\system"; "$_-moved\system" })
+  $outsideBefore = Get-OutsideRegistryState -Key 'HKCU\Software\Cygwin', 'HKLM\SOFTWARE\Cygwin'
+
+  # With this set, a login shell stays in the caller's folder, and
+  # portable-init.sh then deletes ../docs and ../README.md there.
+  $env:CHERE_INVOKING = $null
+
+  # -------------------------------------------------------------------------
+  # Helpers
+  # -------------------------------------------------------------------------
+  # Runs a line of cmd in the install folder with no window, and stops it when
+  # it takes too long.
+  function Invoke-Batch {
+    param([string]$Name, [string]$Line, [int]$TimeoutSeconds)
+    $log = Join-Path $work "$Name.log"
+    $process = Start-Process -FilePath $env:ComSpec -ArgumentList "/d /c `"$Line > `"$log`" 2>&1`"" -WorkingDirectory $InstallDir -WindowStyle Hidden -PassThru
+    # Windows PowerShell only knows the exit code later if this was read now.
+    $null = $process.Handle
+    $inTime = $process.WaitForExit($TimeoutSeconds * 1000)
+    if (-not $inTime) { taskkill.exe /pid $process.Id /t /f | Out-Null }
+    [pscustomobject]@{
+      Exit = if ($inTime) { $process.ExitCode } else { "none after $TimeoutSeconds seconds" }
+      Text = [IO.File]::ReadAllText($log)
+    }
+  }
+
+  # Copies a script with one piece of text in it replaced, the first of as many
+  # as expected. Every other byte stays, line endings too.
+  function Copy-Replaced {
+    param([string]$Source, [string]$Destination, [string]$Old, [string]$New, [int]$Expected = 1)
+    $bytes = [Text.Encoding]::GetEncoding(28591)
+    $text = $bytes.GetString([IO.File]::ReadAllBytes($Source))
+    $count = ([regex]::Matches($text, [regex]::Escape($Old))).Count
+    if ($count -ne $Expected) { throw "Expected $Expected of '$Old' in $Source, found $count." }
+    $at = $text.IndexOf($Old, [StringComparison]::Ordinal)
+    [IO.File]::WriteAllBytes($Destination, $bytes.GetBytes($text.Substring(0, $at) + $New + $text.Substring($at + $Old.Length)))
+  }
+
+  # The lines that say something went wrong. bash always prints the first two
+  # when it has no terminal.
+  function Get-ErrorLine {
+    param([string]$Text)
+    @($Text -split '\r?\n' | Where-Object {
+      $_ -notmatch 'cannot set terminal process group|no job control in this shell' -and
+      $_ -match 'command not found|No such file|syntax error|[Pp]ermission denied|cannot |not recognized|: line \d+:|^bsdtar: |^curl: '
+    })
+  }
+
+  # Starts the install with one of its own launchers. The line that would open a
+  # window runs the probe instead, in the environment the launcher made.
+  function Test-Start {
+    param([string]$When, [string]$Launcher, [string]$WindowLine)
+    Write-Host ''
+    Write-Host "== Start $When, with $Launcher"
+    $copy = 'compat-start.cmd'
+    $run = $null
+    try {
+      Copy-Replaced -Source "$InstallDir\$Launcher" -Destination "$InstallDir\$copy" -Old $WindowLine -New "`"%LFTP4WIN_ROOT%\bin\bash`" -li `"$probe`""
+      $run = Invoke-Batch -Name "start-$($results.Count)" -Line ".\$copy < nul" -TimeoutSeconds 120
+    } catch {
+      Write-Host "       $($_.Exception.Message)"
+    }
+    $found = @{}
+    if ($run) { foreach ($match in [regex]::Matches($run.Text, '(?m)^probe-(\w+)=(.*?)\r?$')) { $found[$match.Groups[1].Value] = $match.Groups[2].Value } }
+    $errors = @(if ($run) { Get-ErrorLine -Text $run.Text })
+    $errors | ForEach-Object { Write-Host "       $_" }
+    $homeDir = "$(Get-OutsideRealPath -Path $InstallDir)\home"
+
+    Test-That "${When}: ends by itself with exit code 0" { $run.Exit -eq 0 }
+    Test-That "${When}: gets as far as the shell" { $found['end'] -eq 'yes' }
+    Test-That "${When}: HOME is the folder's home" { (Get-OutsideRealPath -Path $found['home']) -eq $homeDir }
+    # ssh and others ask for this one and not for HOME.
+    Test-That "${When}: the account's home is the folder's home" { (Get-OutsideRealPath -Path $found['account']) -eq $homeDir }
+    Test-That "${When}: ssh reads the user's own settings" { $found['ssh'] -eq 'hostname compat.invalid' }
+    Test-That "${When}: lftp runs" { $found['lftp'] -like 'LFTP*' }
+    Test-That "${When}: the shell has the functions the WinSCP commands use" { $found['functions'] -eq 'function function' }
+    Test-That "${When}: ssh-pageant is there" { $found['agent'] -eq 'yes' }
+    Test-That "${When}: nothing went wrong on the way" { $run -and -not $errors.Count }
+  }
+
+  function Test-FromTerminal {
+    param([string]$When)
+    Test-Start -When $When -Launcher 'LFTP4WIN-terminal.cmd' -WindowLine 'start "" "%LFTP4WIN_ROOT%\bin\mintty.exe" --nopin --title LFTP4WIN -e /bin/bash -li'
+  }
+
+  function Get-UserFileHash {
+    $hashes = @{}
+    foreach ($file in $userFiles) {
+      $path = Join-Path $InstallDir $file
+      $hashes[$file] = if (Test-Path -LiteralPath $path) { (Get-FileHash -LiteralPath $path).Hash } else { 'missing' }
+    }
+    $hashes
+  }
+
+  # Updates the install with its own updater. The answers are: do not update
+  # Cygwin, do not skip the skeleton.
+  function Test-Update {
+    param([string]$When)
+    Write-Host ''
+    Write-Host "== The $When"
+    $marker = "$InstallDir\system\$markerName"
+    if (Test-Path -LiteralPath $marker) { Remove-Item -LiteralPath $marker -Force }
+    $run = Invoke-Batch -Name $When.Replace(' ', '-') -Line ".\LFTP4WIN-updater.cmd < `"$answers`"" -TimeoutSeconds 300
+    $errors = @(Get-ErrorLine -Text $run.Text)
+    $errors | ForEach-Object { Write-Host "       $_" }
+    Test-That "${When}: the updater ends with exit code 0" { $run.Exit -eq 0 -and $run.Text -match 'update completed successfully' }
+    Test-That "${When}: the new skeleton was unpacked" { [IO.File]::ReadAllText($marker).Trim() -eq $runId }
+    Test-That "${When}: nothing went wrong on the way" { -not $errors.Count }
+    $now = Get-UserFileHash
+    foreach ($file in $userFiles) { Test-That "${When}: keeps the user's $file" { $now[$file] -eq $userHashes[$file] } }
+  }
+
+  # The files of the zip that the install does not have, or has differently.
+  function Get-SkeletonDifference {
+    param([string]$Zip)
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $sha = [Security.Cryptography.SHA256]::Create()
+    $archive = [IO.Compression.ZipFile]::OpenRead($Zip)
+    try {
+      foreach ($entry in $archive.Entries) {
+        $name = $entry.FullName.Substring($entry.FullName.IndexOf('/') + 1)
+        $path = $name.Replace('/', '\')
+        # A folder has no name. home is the user's, and an update never writes there.
+        if (-not $entry.Name -or $name -match $notInstalled -or $name -like 'home/*' -or $userFiles -contains $path) { continue }
+        $path = Join-Path $InstallDir $path
+        if (-not (Test-Path -LiteralPath $path)) { "$name is missing"; continue }
+        $stream = $entry.Open()
+        try { $hash = [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '') } finally { $stream.Dispose() }
+        if ((Get-FileHash -LiteralPath $path).Hash -ne $hash) { "$name is not the new one" }
+      }
+    } finally {
+      $archive.Dispose()
+      $sha.Dispose()
+    }
+  }
+
+  # -------------------------------------------------------------------------
+  # The old installer, the new skeleton and the probe
+  # -------------------------------------------------------------------------
+  $newZip = Join-Path $work 'new-core.zip'
+  $markerName = '.compat-marker'
+  [IO.File]::WriteAllText("$work\$markerName", $runId)
+  New-CoreArchive -CorePath (Resolve-Path -LiteralPath $CorePath).Path -Destination $newZip -Marker "$work\$markerName"
+
+  $download = Join-Path $work 'old-installer.cmd'
+  Invoke-WebRequest -Uri "https://raw.githubusercontent.com/userdocs/LFTP4WIN/$oldInstaller/LFTP4WIN-installer.cmd" -OutFile $download -UseBasicParsing
+  if ((Get-FileHash -LiteralPath $download).Hash -ne $oldInstallerHash) { throw 'The old installer is not the one that was expected.' }
+  # The first of the two is where the installer itself gets the skeleton.
+  Copy-Replaced -Source $download -Destination "$InstallDir\LFTP4WIN-installer.cmd" -Old $coreUrl -New $coreUrl.Replace('master.zip', "$oldCore.zip") -Expected 2
+
+  $answers = Join-Path $work 'answers.txt'
+  [IO.File]::WriteAllText($answers, "n`r`nn`r`n")
+
+  $probe = Join-Path $work 'probe.sh'
+  [IO.File]::WriteAllText($probe, @'
+echo "probe-home=$(cygpath -w "$HOME")"
+echo "probe-account=$(cygpath -w "$(getent passwd "$(id -un)" | cut -d: -f6)")"
+echo "probe-ssh=$(ssh -G compat-host | grep '^hostname ')"
+echo "probe-lftp=$(lftp --version | head -n 1)"
+echo "probe-functions=$(echo $(type -t winscp_to_bash lftp_conf_override))"
+echo "probe-agent=$([[ -S "$SSH_AUTH_SOCK" ]] && echo yes || echo no)"
+echo "probe-end=yes"
+'@.Replace("`r`n", "`n"))
+
+  Write-Host "Old installer: $oldInstaller"
+  Write-Host "Old skeleton : $oldCore"
+  Write-Host "New skeleton : $CorePath"
+  Write-Host "Install to   : $InstallDir"
+
+  # -------------------------------------------------------------------------
+  # The stages
+  # -------------------------------------------------------------------------
+  Write-Host ''
+  Write-Host '== Old install'
+  # With no input, the pause of a minute at its end is over at once. Its exit
+  # code is that of the pause, so its last message counts instead.
+  $install = Invoke-Batch -Name 'install' -Line '.\LFTP4WIN-installer.cmd < nul' -TimeoutSeconds 1200
+  $made = $install.Text -match 'Installing \[LFTP4WIN Portable\] succeeded'
+  Test-That 'the old installer succeeds' { $made }
+
+  if ($made) {
+    # The one line in the start script that names the skeleton, to the new one.
+    $init = "$InstallDir\system\portable-init.sh"
+    $zipUrl = 'file:///cygdrive/' + $newZip.Substring(0, 1).ToLowerInvariant() + $newZip.Substring(2).Replace('\', '/')
+    Copy-Replaced -Source $init -Destination $init -Old $coreUrl -New $zipUrl
+
+    # Something of the user's own in every file that is theirs.
+    New-Item -ItemType Directory -Path "$InstallDir\home\.ssh" -Force | Out-Null
+    [IO.File]::WriteAllText("$InstallDir\home\.ssh\config", "Host compat-host`n  HostName compat.invalid`n")
+    foreach ($file in $userFiles) { [IO.File]::AppendAllText((Join-Path $InstallDir $file), "`n# the user's own line`n") }
+
+    Test-FromTerminal -When 'before the update'
+    $userHashes = Get-UserFileHash
+
+    Test-Update -When 'first update'
+    $differences = @(Get-SkeletonDifference -Zip $newZip)
+    $differences | Select-Object -First 20 | ForEach-Object { Write-Host "       $_" }
+    Test-That 'first update: every file of the skeleton arrived' { -not $differences.Count }
+    # The old updater reads one line of this and gives it to Cygwin's setup.
+    Test-That 'first update: the package list is one line the old updater can read' {
+      $lines = @([IO.File]::ReadAllText("$InstallDir\system\.core-update-requirements").Trim() -split '\r?\n')
+      $lines.Count -eq 1 -and $lines[0] -match '^[\w.+-]+(,[\w.+-]+)+$' -and ($lines[0] -split ',') -contains 'lftp'
+    }
+
+    Test-FromTerminal -When 'after the update'
+    Test-Start -When 'after the update, by double click' -Launcher 'Double Click Me - WinSCP Startup.cmd' -WindowLine 'start "" "%LFTP4WIN_ROOT%\applications\winscp\WinSCP.exe"'
+
+    Move-Item -LiteralPath $InstallDir -Destination $movedDir
+    $InstallDir = $movedDir
+    # The updater goes first, because it is the one that writes no mount table.
+    Test-Update -When 'second update, in a renamed folder'
+    Test-FromTerminal -When 'after the second update'
+  } else {
+    ($install.Text -split '\r?\n') | Select-Object -Last 15 | ForEach-Object { Write-Host "       $_" }
+  }
+
+  $failed = Complete-Checks
+  $finished = -not $failed
+  if ($failed) {
+    Write-Host "Install : $InstallDir"
+    Write-Host "Logs    : $work"
+    exit 1
+  }
+  exit 0
+} finally {
+  try {
+    if ($null -ne $savedChere) { $env:CHERE_INVOKING = $savedChere }
+    # Only programs that run from the install, such as one a time limit left over.
+    foreach ($process in Get-Process) {
+      if ($InstallDir -and $process.Path -and $process.Path.StartsWith("$InstallDir\", 'OrdinalIgnoreCase')) {
+        Write-Host "Stopping $($process.Name), which was left running."
+        Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+      }
+    }
+    if ($finished -and -not $Keep) {
+      foreach ($folder in $InstallDir, $work) {
+        try {
+          if (Test-Path -LiteralPath $folder) { Remove-Item -LiteralPath $folder -Recurse -Force }
+        } catch {
+          Write-Warning "Could not remove ${folder}: $($_.Exception.Message)"
+        }
+      }
+    }
+    Restore-OutsideRegistry -Before $outsideBefore -InstallRoot $installRoots | ForEach-Object { Write-Host "Registry: $_" }
+  } finally {
+    $lock.Dispose()
+  }
+}
