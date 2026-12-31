@@ -55,7 +55,7 @@ pwsh tools/dev/verify.ps1             # every gate
 pwsh tools/dev/verify.ps1 actions     # any subset, while iterating
 ```
 
-Gates are listed in `tools/dev/gates.json`: `install` runs the test above, `lock` checks that two installs cannot run at once, and `actions`, which checks GitHub Actions, is always added. The script runs them in parallel, prints one `PASS`/`FAIL` line each with the end of any failing log, and writes full logs to `.verify/<gate>.log`.
+Gates are listed in `tools/dev/gates.json`: `install` runs the test above, `lock` checks that two installs cannot run at once, `outside` checks `tests/Outside.ps1`, which tells the install test what changed outside the install folder, and `actions`, which checks GitHub Actions, is always added. The script runs them in parallel, prints one `PASS`/`FAIL` line each with the end of any failing log, and writes full logs to `.verify/<gate>.log`.
 
 **Output discipline:** never stream raw build output into an agent's context. Search the log instead.
 

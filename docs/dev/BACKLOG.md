@@ -70,7 +70,8 @@ The owner set this on 2026-12-30. The work is the installer, how it unpacks the 
       - The skeleton's `home/.curlrc` holds `--insecure`, so no `curl` inside an install checks a certificate. That includes the download of `apt-cyg` and, on update, of the skeleton.
       - The generated updater fetches the installer and the package list from `master` over the network, with no check.
     - The scope rule applies. `home/.curlrc`, and `system/etc/lftp.conf` with its `ssl:verify-certificate false`, are settings the WinSCP layer may depend on. Find out before changing either, and ask the owner.
-    - To confirm at the source in phase 2, not from memory: whether Cygwin's setup program carries a signature Windows can check without Cygwin; since which Windows version `curl.exe` and `tar.exe` are built in; Microsoft's dates for retiring VBScript; the default execution policy.
+    - To confirm at the source in phase 2, not from memory: since which Windows version `curl.exe` and `tar.exe` are built in; Microsoft's dates for retiring VBScript; the default execution policy.
+    - Found on 2026-12-31: Cygwin's setup program carries an Authenticode signature that Windows reports as valid. The signer is `CN=Jon Turney`, and the certificate runs out on 2027-04-02, so a check must not pin that one certificate.
     - `AGENTS.md` section 1 calls the installer "one Windows batch file", and its installer rules describe the `echo` lines. Both change with this item.
 
 - [ ] **4. The user inside Cygwin is the Windows account**
