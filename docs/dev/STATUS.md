@@ -13,9 +13,10 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`.
 ## Current state
 
 - **Item in hand:** item 1, a test that fails when an install changes anything outside its folder. The owner started it on 2026-12-29.
-- **Phase:** 4 is done: the owner chose the approach on 2026-12-30. Phase 5 has not started. Nothing is built.
+- **Phase:** 5, implementation. The owner said to start on 2026-12-31. Nothing is built yet.
+- **Models:** the owner said on 2026-12-31 that nothing runs on Fable. The session runs on Opus and writes the code, and subagents follow the routing table in `CLAUDE.md`. Item 1 changes the generated updater and removes registry values, so its phase 6 reviewers are on the table's opus / high row.
 - **Last completed:** the move to feature-dev.
-- **Next:** the owner says when implementation, phase 5, begins.
+- **Next:** the self-test `tests/Test-Outside.ps1`, then the helper, in the order below.
 
 ## Decisions for the item in hand
 

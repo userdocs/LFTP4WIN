@@ -17,18 +17,25 @@ All work runs through the `feature-dev` plugin: `/feature-dev:feature-dev <backl
 - After phases 3, 4 and 6, write the owner's decisions into the ledger before going on.
 - Use `/clear` between items; the ledger and the backlog hold the state.
 
-## Model and effort
+## Model and effort routing
 
-The main session orchestrates at medium effort (`.claude/settings.json`). **Every subagent runs on Fable at medium effort, and on no other model.** The owner set this on 2026-12-28. Pass `model: fable` and `effort: medium` on every Agent call. The plugin's own agent files name another model: the `model` you pass replaces it, so never leave it out.
+The main session runs on Opus at medium effort (`.claude/settings.json`) and writes the code. **Nothing runs on Fable: not the session, and not a subagent.** The owner set this on 2026-12-31, in place of the Fable-only rule of 2026-12-28. Start each agent at the cheapest row that fits, and go up only on evidence. This table is the instruction to pass `model` and `effort` on every Agent call: the plugin's own agent files name a model, and the one you pass replaces it, so never leave it out.
 
 | Work | Agent | Model / effort |
 | :--- | :--- | :--- |
 | Verification gates | none: run `pwsh tools/dev/verify.ps1` | no model |
 | Writing code, tests and commits (phase 5) | none: the main session | session |
-| Exploring the code (phase 2) | `feature-dev:code-explorer`, two or three at once | fable / medium |
-| Proposing an architecture (phase 4) | `feature-dev:code-architect`, two or three at once | fable / medium |
-| Reviewing the change (phase 6) | `feature-dev:code-reviewer`, three at once | fable / medium |
-| Anything else, such as reading a web page | whichever agent fits | fable / medium |
+| One small edit or lookup you already have the context for | none: do it inline | session |
+| Finding code across many files | `Explore` | haiku / medium |
+| Exploring the code (phase 2) | `feature-dev:code-explorer`, two or three at once | sonnet / medium |
+| Proposing an architecture (phase 4) | `feature-dev:code-architect`, two or three at once | sonnet / medium |
+| Reviewing the change (phase 6) | `feature-dev:code-reviewer`, three at once | sonnet / high |
+| Reviewing a small fix again | one `feature-dev:code-reviewer` | sonnet / medium |
+| Reviewing a change to the `echo` lines that write the generated files, anything that downloads or runs a program, or anything that deletes files or registry values | `feature-dev:code-reviewer`, three at once | opus / high |
+| The last review of a milestone | `feature-dev:code-reviewer`, three at once | opus / high |
+| Anything else, such as reading a web page | whichever agent fits | sonnet / medium |
 
-- **Do not escalate by changing the model or the effort.** After the same gate fails twice, or a review finds the same fault twice, stop: give the next agent more information or a narrower question, or ask the owner.
+- **Go up one step at a time** (haiku / medium, sonnet / medium, sonnet / high, opus / medium, opus / high), after the same gate fails twice or a review finds the same fault twice. Do not try the same step again with the same information: give the next agent more of it, or a narrower question. Go back to the table's row for the next piece of work.
+- `xhigh`, `max` and `fable` need the owner's request.
+- Start a fresh agent for each review of a fix, and give it the findings and the diff as file paths.
 - Pass file paths, not pasted content.
