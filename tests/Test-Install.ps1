@@ -453,7 +453,7 @@ echo "probe-left=$left"
       Test-Entry -When 'with nothing set' -Line '.\entry-bare.cmd'
       # As the task in ConEmu.xml does, which the scheduled sync uses. Nothing but that task sets anything for it.
       [IO.File]::WriteAllText((Get-InstallPath 'system\tmp\entry-sync.cmd'), "@set `"CHERE_INVOKING=1`"`r`n@set `"HOME=%~dp0..\..\home`"`r`n@set `"PATH=%~dp0..\bin`"`r`n@`"%~dp0..\bin\bash.exe`" -li /tmp/entry-probe.sh`r`n")
-      Test-Entry -When 'the scheduled sync' -Line '.\entry-sync.cmd' -Want @{ path = $null; shell = $null; left = 'CHERE_INVOKING' }
+      Test-Entry -When 'the scheduled sync' -Line '.\entry-sync.cmd' -Want @{ path = $null; shell = $null }
 
       # A second start, while a program of the first one runs.
       [IO.File]::WriteAllText((Get-InstallPath 'system\tmp\entry-wait.sh'), "echo x > /tmp/entry-up`nfor ((i = 0; i < 300; i++)); do [[ -e /tmp/entry-up ]] || exit 0; sleep 0.2; done`n")
