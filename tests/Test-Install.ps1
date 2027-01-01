@@ -831,7 +831,7 @@ echo "probe-left=$left"
       $owner = (Get-Acl -LiteralPath $own[2]).Owner
       New-Item -ItemType Junction -Path (Get-InstallPath 'keys\own-folder\beyond') -Target $beyond | Out-Null
       New-Item -ItemType Junction -Path (Get-InstallPath 'own-link') -Target $beyond | Out-Null
-      Test-That 'three files have permissions of their own, for this test' { @($own | Where-Object { Test-OwnPermission $_ }).Count -eq 3 }
+      Test-That 'three files have permissions of their own, and the last is the system''s, for this test' { @($own | Where-Object { Test-OwnPermission $_ }).Count -eq 3 -and $owner -match 'SYSTEM' }
       $run = Invoke-Batch -Folder (Get-InstallPath 'help') -Log $helperLog -Line '".\troubleshooting - ownership.cmd" < nul' -TimeoutSeconds 300
       ($run.Text -split '\r?\n') | Where-Object { $_ } | Select-Object -Last 4 | ForEach-Object { Write-Host "       $_" }
       Test-That 'the ownership helper resets the permissions in this folder' { -not (Test-OwnPermission $own[0]) -and -not (Test-OwnPermission $own[1]) }

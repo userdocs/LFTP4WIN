@@ -100,6 +100,7 @@ if /i "%REPLY%"=="y" (
 
     echo Cleaning up temporary files...
     call :cleanup_files
+    call :reset_permissions
 )
 
 if /i "%SKIPCORE%"=="n" (
@@ -196,6 +197,7 @@ REM PowerShell does the check, with the script at the end of this file.
 :check_signature
     set "LFTP4WIN_UPDATER=%~f0"
     set "LFTP4WIN_SETUP=%INSTALL_TEMP%\%CYGWIN_SETUP_EXE%"
+    set "LFTP4WIN_RESET="
     set "PSModulePath="
     set "LFTP4WIN_POWERSHELL=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
     if not exist "%LFTP4WIN_POWERSHELL%" set "LFTP4WIN_POWERSHELL=%ProgramFiles%\PowerShell\7\pwsh.exe"
@@ -253,6 +255,15 @@ REM PowerShell does the check, with the script at the end of this file.
     if exist "%LFTP4WIN_ROOT%\Cygwin-Terminal.ico" del /q "%LFTP4WIN_ROOT%\Cygwin-Terminal.ico" 2>nul
 
     echo Cleanup completed.
+    exit /b 0
+
+REM Cygwin Setup gives every file permissions of its own. With the skeleton, the next start resets them.
+:reset_permissions
+    if exist "%LFTP4WIN_ROOT%\.core-cleanup" exit /b 0
+    echo Resetting the permissions of the files, which takes some seconds...
+    set "LFTP4WIN_RESET=%LFTP4WIN_ROOT%"
+    "%LFTP4WIN_POWERSHELL%" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create(([IO.File]::ReadAllText($env:LFTP4WIN_UPDATER) -split '# POWERSHELL PART\r?\n')[-1]))" || echo Warning: not every permission could be reset.
+    set "LFTP4WIN_RESET="
     exit /b 0
 
 # POWERSHELL PART
@@ -326,6 +337,51 @@ HhzTIRuyOd7k6yBmRleOIMn9WZUayOBCt49wBMB7j7M1rFeI6YAZV4tUgQslOreYA4xzUQpsb6XZ6exu
   }
   $false
 }
+function Reset-Permission {
+  param([string]$Root, [string]$Tmp = "$Root\tmp")
+  # Cygwin's setup gives every file permissions of its own. Here they all become those of the folder again.
+  # icacls goes through links, whatever its switches, and they can lead out of the install. So a folder is done
+  # item by item when there is a link in it, or a part that cannot be looked into yet. What is in tmp keeps its
+  # permissions, because programs lock others out there.
+  $ErrorActionPreference = 'Continue'
+  $icacls = "$env:SystemRoot\System32\icacls.exe"
+  $link = [IO.FileAttributes]::ReparsePoint
+  $skip = New-Object Collections.ArrayList
+  $null = $skip.Add("$Tmp\")
+  $unread = New-Object Collections.ArrayList
+  $folders = New-Object Collections.Stack
+  $folders.Push($Root)
+  while ($folders.Count) {
+    $folder = $folders.Pop()
+    try { $items = (New-Object IO.DirectoryInfo $folder).GetFileSystemInfos() } catch { $null = $skip.Add("$folder\"); $null = $unread.Add("$folder\"); continue }
+    foreach ($item in $items) {
+      if ($item.Attributes -band $link) { $null = $skip.Add("$($item.FullName)\") }
+      elseif ($item -is [IO.DirectoryInfo]) { $folders.Push($item.FullName) }
+    }
+  }
+  $done = $true
+  $folders.Push($Root)
+  while ($folders.Count) {
+    $folder = $folders.Pop()
+    & $icacls $folder /reset /c /q > $null 2>&1
+    if ($LASTEXITCODE) { $done = $false }
+    if ($folder -eq $Tmp) { continue }
+    try { $items = (New-Object IO.DirectoryInfo $folder).GetFileSystemInfos() } catch { $done = $false; continue }
+    foreach ($item in $items) {
+      if ($item.Attributes -band $link) { continue }
+      $path = $item.FullName
+      $tree = @()
+      if ($item -is [IO.DirectoryInfo]) {
+        if ($skip | Where-Object { $_.StartsWith("$path\", 'OrdinalIgnoreCase') }) { $folders.Push($path); continue }
+        $tree = @('/t')
+      }
+      & $icacls $path /reset @tree /c /q > $null 2>&1
+      if ($LASTEXITCODE) { $done = $false }
+    }
+  }
+  $done
+}
+if ($env:LFTP4WIN_RESET) { exit [int](-not (Reset-Permission -Root $env:LFTP4WIN_RESET)) }
 $setup = [IO.File]::OpenRead($env:LFTP4WIN_SETUP)
 $good = Test-CygwinSignature -File $setup -Signature ([IO.File]::ReadAllBytes("${env:LFTP4WIN_SETUP}.sig"))
 $setup.Dispose()
