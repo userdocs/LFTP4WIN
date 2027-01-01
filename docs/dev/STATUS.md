@@ -5,7 +5,7 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`.
 - **Nothing starts until the owner says so.** The owner said this on 2026-12-29. It covers starting a backlog item, and going from one phase of an item to the next where that phase waits for the owner.
 - **Nothing is run on the owner's PC: use GitHub Actions.** The owner said this on 2026-12-31: no Cygwin installs there, and no windows that pop up. So no test, no gate of `verify.ps1` and no probe that starts a program is run there; an agent only reads and edits files and uses Git. The tests run in `.github/workflows/test-install.yml`, once the owner allows the push. This stands in place of "run the gates before each commit" in both `AGENTS.md` files and in `CLAUDE.md`.
 - **Workflow:** the `feature-dev` plugin, one backlog item at a time. The owner chose it on 2026-12-29 in place of the superpowers workflow, which is archived in `docs/dev/archive/superpowers/`.
-- **Backlog:** `docs/dev/BACKLOG.md`: twelve items in two milestones. Items 1 to 5 are done. The owner asked on 2026-12-30 for the installer to be brought in line with current PowerShell, unattended as now, with no feature lost except obsolete ones such as 32-bit, and with security first: that is item 3, and the items after it moved up by one. Taking ConEmu out is not one of them: the owner asked for it on 2026-12-29 and set it aside on 2026-12-30, to handle later. What was found about it is kept under "Set aside by the owner" in the backlog, and no agent starts it.
+- **Backlog:** `docs/dev/BACKLOG.md`: twelve items in two milestones. Items 1 to 6 are done. The owner asked on 2026-12-30 for the installer to be brought in line with current PowerShell, unattended as now, with no feature lost except obsolete ones such as 32-bit, and with security first: that is item 3, and the items after it moved up by one. Taking ConEmu out is not one of them: the owner asked for it on 2026-12-29 and set it aside on 2026-12-30, to handle later. What was found about it is kept under "Set aside by the owner" in the backlog, and no agent starts it.
 - **Scope, set by the owner on 2026-12-30:** the installer, how it unpacks the skeleton, and the Cygwin environment an install ends with. The WinSCP custom commands and the scripts they run are not changed and must keep working. The rule is in both `AGENTS.md` files and at the top of the backlog.
 - **Active branch:** `modernise` in both repositories, pushed to GitHub since 2027-01-01, when the owner allowed it. `master` is not pushed to.
 - **Focus, agreed with the owner on 2026-12-28:** keep the Cygwin install to its own folder, in Cygwin's own way where there is one.
@@ -13,10 +13,10 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`.
 
 ## Current state
 
-- **Item in hand:** item 6, permissions and moving the folder, started by the owner on 2027-01-01. Phase 6: it is built, pushed to `modernise` in both repositories, and under review.
-- **Last completed:** item 5, the environment of an install, on 2027-01-01. It is on `modernise` in both repositories and not on `master`.
+- **Item in hand:** none.
+- **Last completed:** item 6, permissions and moving the folder, on 2027-01-01. It is on `modernise` in both repositories and not on `master`.
 - **Models:** the owner said on 2026-12-31 that nothing runs on Fable. The session runs on Opus and writes the code, and subagents follow the routing table in `CLAUDE.md`.
-- **Next:** the owner decides on the findings of the review.
+- **Next:** item 7, removing what an install leaves outside, when the owner says so.
 
 ## Item 6: what was found, and the direction
 
@@ -29,7 +29,6 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`.
   - **Chosen by the owner on 2027-01-01, one small file:** the same, but the marker holds the folder's path, so one file serves the reset and the move, and the task is tried again at the next start when it failed.
   - Most robust: two files, one with the volume and file number of the folder, so that a changed drive letter is seen too; after a move it also resets the folder itself, and with that what a user set there.
   - The download folder is stored as `local_dir=''"$HOME"'/../downloads/'`, which does not depend on the current folder. Tried as text: names with a space, a quote, an accent, brackets and `&`, inside and outside the install. The robust proposal's own line had one quote too many.
-  - **To try on GitHub first:** `icacls /t /l` and `takeown /skipsl` at a junction; whether `/var/log/setup.log.full` is new after every run of setup; `Set-ScheduledTask` as a user who is no administrator, for each schedule; a task in a folder with brackets; a path over 260 characters.
 - **Shown on GitHub on 2027-01-01, and built that way:**
   - **`icacls /t` goes through links, with `/l` too.** So `Reset-Permission` looks for links first and does a folder that holds one item by item. It stands in the installer and in `.core-cleanup`; a test keeps the two equal.
   - **`Set-ScheduledTask` fails on a monthly task** and changes the version of others. The scheduler's COM interface (`RegisterTaskDefinition`) changes the path alone, in 0.1 seconds, without a password, also with the administrator group switched off by `runas /trustlevel:0x20000`.
@@ -38,28 +37,25 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`.
   - `/.install-place` holds the folder of the last start, and its time is that of the last reset. The installer makes it empty. A failed change of the task leaves the old folder in it, so that the next start tries again.
   - Windows gives a new folder a rule for its owner that is not marked as inherited, where the folder above has one for CREATOR OWNER. That is not Cygwin's, and the check does not count it.
   - In a test, `Start-Process -WorkingDirectory` takes `[x]` for a wildcard.
-- **Phase 6, the findings of 2027-01-01, put to the owner, nothing fixed yet:**
-  1. The ownership helper goes through links out of the install (`icacls /t`), and does not work at the root of a drive. It can take `Reset-Permission` from `.core-cleanup`, as the updater takes its function from its own text.
-  2. `Reset-Permission` goes through a link below a folder that the first pass could not list.
-  3. `_move_sync_folder` empties `lftpsync-config.sh` before it writes, and a failure is not noticed.
-  4. With the install at the root of a drive, every folder of that drive counts as inside it. Only the install's own folders should.
-  5. A reset that did not run at all, as with no PowerShell, is noted as done. One that failed for some files is tried once on purpose, because it would fail at every start.
-  6. An install without the skeleton is not reset after a later run of setup, and its message names a helper that it does not have.
-  7. `README.md` sends the user of an old updater in a folder with a `)` to the installer, which overwrites settings. Renaming the folder for the update does not.
-  8. Tests: a task "left alone" passes when nothing ran; no check for an absent drive, a quote in the folder's name, a link and the helper; with `-InstallDir` the test could change a developer's own task. The same helper stands in two tests.
-  9. A comment above the wrong function, and documents that still say the old thing.
-  - Not known: what happens with a task that has a saved password.
+- **Phase 6, findings of 2027-01-01. The owner had all nine of them fixed the same day**, and a review of the fixes found two more, fixed too. What came of it:
+  - **Files that Windows refuses to reset are tried once only**, so that not every start is slower for nothing. The owner agreed. A reset that could not run at all, as with no PowerShell, is tried at each start.
+  - **The ownership helper** takes `Reset-Permission` from `.core-cleanup`. `takeown /skipsl` does stay out of junctions. At the root of a drive it does the install's own folders only, and none that is a link.
+  - **At the root of a drive, only `downloads` and `home` count as inside the install** for the sync's download folder.
+  - **`lftpsync-config.sh` is written beside the old one and then moved over it.** When that fails, the task is left for the next start as well.
+  - **The updater resets permissions itself where there is no `.core-cleanup`**, which is an install without the skeleton.
+  - **On GitHub, Cygwin lets what it starts look into every folder**, because it runs as administrator. So a folder that cannot be read is tested in `Test-Features.ps1`, where the installer runs by itself.
+  - In a batch file, `%~f0` is worked out from the current folder when the file was started by a relative path. Read it before the folder changes.
+  - Not tried: a task that has a saved password. The change should be refused, and each start then says so until "lftpsync setup" is run.
+- **Not put right after a move:** a sync that is due before the first start, a USB drive that only changed its letter, jobs still in the queue, a move from a folder last started by an older version.
 - **Found in the WinSCP layer, there before and not changed:** "lftpsync setup" cannot make a task for ONLOGON, because it always gives a time, which `schtasks` refuses for that schedule.
-- **Found by reading on 2027-01-01, nothing run:**
+- **How it was before item 6, found by reading:**
   - Cygwin's setup gives every file it writes permissions of its own, with inheritance off (`win32.cc`, `SE_DACL_PROTECTED`). No option stops it, and with `--root` it does not read `fstab`. So a reset has to follow it.
   - After the installer's setup, what runs is on `noacl`. So the installer can reset before the first start, with no marker. The updater runs setup again. Installs in use are reached by `system/.core-cleanup` only, which runs at every start and so needs a marker. Whether setup always writes `installed.db` anew is not known.
-  - `icacls /t` on `system` takes `system\tmp` with it. Whether it stays out of what a junction points to is not known.
   - **The updater stops in a folder with `)` in its name:** three `echo` lines inside blocks print the path unquoted. The updaters in use have that too and are never replaced.
   - `help/troubleshooting - ownership.cmd` quotes the path twice. `help/troubleshooting - ownership - recycle bin.cmd` takes over everything in `C:\$Recycle.Bin`, outside the install, and does not check that it got there.
   - Right after a move, or put right by the next start from a launcher: `fstab`, `nsswitch.conf`, `setup.rc`, setup's own links.
   - Not right after a move: the `lftpsync` task, which Windows keeps with a full path; `local_dir` in `system/scripts/lftpsync-config.sh`; jobs still in the queue; recent files of Notepad++, WinSCP and VSCode.
   - `lftpsync.sh` should run with `home` as its current folder, because ConEmu's task opens there, so `../downloads` should work as its `local_dir`.
-  - No test has a `)` in a folder name, moves a new install, or looks at the permissions of the whole tree.
 
 ## Item 5: what was found, and the direction
 
@@ -191,6 +187,7 @@ Found in phase 2, on 2026-12-31. **Tried** means it was run, the rest was read.
 
 ## Latest verification
 
+- 2027-01-01, item 6 as finished, on GitHub. Here (`12eeeb0`): `install` (220 of 220), `compat` (90 of 90), `features` (124 of 124), `download` (34 of 34 in each PowerShell) and `outside` pass. Skeleton (`e6c134d`): `install` and `compat` pass with the same counts. The install is made in a folder with a space, brackets, a quote and an accent in its name, moved to another such name and back, with a real Windows task. Each new check for a fault in the code failed before its fix. No workflow file changed. `lock` was not run: it is in no workflow.
 - 2027-01-01, item 5 as finished, on GitHub. Here: `install` (157 of 157), `compat` (87 of 87), `features` (118 of 118), `download` (34 of 34 in each PowerShell) and `outside` pass. Skeleton: `install` and `compat` pass with the same counts. Each new check for a fault in the code failed before its fix. No workflow file changed. `lock` was not run: it is in no workflow.
 - 2027-01-01, item 4 as finished, on GitHub, the first item tested there. Here (`aff69c1`): `install` (74 of 74), `compat` (80 of 80), `features` (108 of 108), `download` (34 of 34 in each PowerShell) and `outside` pass. Skeleton (`d407042`, with that installer): `install` and `compat` pass with the same counts. The install is made in a folder with a space and an accent in its name, and the older install is moved to one with an accent. Each new check for a fault in the code failed before its fix. No workflow file changed. `lock` was not run: it is in no workflow.
 - 2026-12-31, item 3 as finished, each repository on its own. Here: `install` (60 of 60), `compat` (72 of 72), `features` (103 of 103), `download` (34 of 34 in each PowerShell), `lock`, `outside` and `actions` pass. Skeleton: `install`, `compat` and `actions` pass with the same counts. Each new check for a fault in the code failed before its fix. Before the review, a real install with Windows PowerShell made unavailable passed 59 of 59 on PowerShell 7.7.1, and with each of 18 protections taken out in turn a test failed. `zizmor` 1.34.0 finds nothing in either workflow, run offline. The workflows have not run on GitHub.

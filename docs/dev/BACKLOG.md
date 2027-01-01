@@ -95,13 +95,14 @@ The owner set this on 2026-12-30. The work is the installer, how it unpacks the 
     - Windows `curl` reads `%HOME%\.curlrc`, and the skeleton's `home\.curlrc` holds `--insecure`. The installer uses no `curl`. The files it writes call Cygwin's with `-q`, which skips that file.
     - With `PATH` holding only Cygwin's `bin`, a bare `timeout` runs Cygwin's. The updaters in use have one. The one written since item 3 names Windows' own by its full path.
 
-- [ ] **6. Permissions, and moving the folder**
+- [x] **6. Permissions, and moving the folder**
   - **Goal:** after the first start, nothing in the install has permissions of its own: they are reset to inherit once Cygwin setup has run, and not again at every start. The folder can be renamed or moved, including to a name with a space, brackets and an accent, and still works. `help/troubleshooting - ownership.cmd` works on a folder with a space in its name.
   - **Already decided:** design 2, 6.2 and 7.5.
   - **Repositories:** both.
   - **Done when:** `install` and `compat` pass, with checks that no item has its own permissions, that the reset runs once, and that lftp, home and root are right after a rename.
-  - **Earlier proposal:** plan task 6.
-  - **Known traps:** installs in use run `system/.core-cleanup` at every start with their old mount table, so it cannot assume `noacl`. `/tmp` is mounted with permissions of its own since item 5, because programs such as tmux need to lock others out there: leave `system/tmp` out of the reset and of the check. A `mkdir -m 700` fails on a `noacl` mount, a `chmod` does not. Measured: the reset takes about six seconds on a fresh install. `tests/Test-Compat.ps1` always tells the old updater not to update Cygwin, though its default is to do so, so it does not show what a Cygwin update does to the permissions of an install in use.
+  - **Earlier proposal:** plan task 6, not followed.
+  - **Added by the owner:** the first start after a move also puts the Windows task and the download folder of `lftpsync` right.
+  - **Known traps, for later items too:** installs in use run `system/.core-cleanup` at every start with their old mount table, so it cannot assume `noacl`. `/tmp` is mounted with permissions of its own since item 5, because programs such as tmux need to lock others out there: leave `system/tmp` out of the reset and of the check. A `mkdir -m 700` fails on a `noacl` mount, a `chmod` does not. Measured: the reset takes about six seconds on a fresh install. `tests/Test-Compat.ps1` always tells the old updater not to update Cygwin, though its default is to do so, so it does not show what a Cygwin update does to the permissions of an install in use.
 
 - [ ] **7. Removing what an install leaves outside**
   - **Goal:** a helper in `help` removes the registry value and the `lftpsync` scheduled task that belong to this folder, and no other install's. `help/remove usb.cmd` closes only programs that run from this folder. The WinSCP extension finds `schtasks` without a fixed `C:` drive.
@@ -169,6 +170,7 @@ Found while reading the code on 2026-12-28. None is an item yet. Fold one into t
 - An install from before item 1 has its folder in the registry. Cygwin's setup, started by hand without `--root`, finds the folder there, reads its `fstab` and should then offer `\` (found by reading, 2027-01-01). Nothing of ours starts it that way. Item 7 removes the value.
 - `apt-cyg` ends with "You must install wget, tar, gawk and libiconv" in a fresh install on GitHub, with the old mount table too (2027-01-01). `libiconv` is not in `CYGWIN_PACKAGES`. Item 11 covers it.
 - `system/.core-update-excludes` names every path under `LFTP4WIN-CORE-master/`, so it only fits the `master` zip.
+- "lftpsync setup" cannot make a task for ONLOGON: it always gives a time, which `schtasks` refuses for that schedule (shown on GitHub, 2027-01-01). The fault is in the WinSCP layer, so the owner has to agree to the change.
 - `README.md` says the terminal is ConEmu when the default is mintty. That belongs to the item under "Set aside by the owner".
 - `tests/Test-Compat.ps1` tests the update of the skeleton with the updater of an old install. It does not update Cygwin itself. `tests/Test-Install.ps1` does, with the updater of the installer under test.
 - `home/.curlrc` holds `--insecure`. The owner decided on 2026-12-31, for item 3, to leave the file as it is: two notification functions that a WinSCP command calls read it. So these stay open: any other `curl` in an install checks no certificate, and the updater of an install made before item 3 downloads Cygwin's setup that way and runs it.
