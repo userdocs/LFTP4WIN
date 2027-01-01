@@ -5,7 +5,7 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`.
 - **Nothing starts until the owner says so.** The owner said this on 2026-12-29. It covers starting a backlog item, and going from one phase of an item to the next where that phase waits for the owner.
 - **Nothing is run on the owner's PC: use GitHub Actions.** The owner said this on 2026-12-31: no Cygwin installs there, and no windows that pop up. So no test, no gate of `verify.ps1` and no probe that starts a program is run there; an agent only reads and edits files and uses Git. The tests run in `.github/workflows/test-install.yml`, once the owner allows the push. This stands in place of "run the gates before each commit" in both `AGENTS.md` files and in `CLAUDE.md`.
 - **Workflow:** the `feature-dev` plugin, one backlog item at a time. The owner chose it on 2026-12-29 in place of the superpowers workflow, which is archived in `docs/dev/archive/superpowers/`.
-- **Backlog:** `docs/dev/BACKLOG.md`: twelve items in two milestones. Items 1 to 6 are done. The owner asked on 2026-12-30 for the installer to be brought in line with current PowerShell, unattended as now, with no feature lost except obsolete ones such as 32-bit, and with security first: that is item 3, and the items after it moved up by one. Taking ConEmu out is not one of them: the owner asked for it on 2026-12-29 and set it aside on 2026-12-30, to handle later. What was found about it is kept under "Set aside by the owner" in the backlog, and no agent starts it.
+- **Backlog:** `docs/dev/BACKLOG.md`: twelve items in two milestones. Items 1 to 7 are done. The owner asked on 2026-12-30 for the installer to be brought in line with current PowerShell, unattended as now, with no feature lost except obsolete ones such as 32-bit, and with security first: that is item 3, and the items after it moved up by one. Taking ConEmu out is not one of them: the owner asked for it on 2026-12-29 and set it aside on 2026-12-30, to handle later. What was found about it is kept under "Set aside by the owner" in the backlog, and no agent starts it.
 - **Scope, set by the owner on 2026-12-30:** the installer, how it unpacks the skeleton, and the Cygwin environment an install ends with. The WinSCP custom commands and the scripts they run are not changed and must keep working. The rule is in both `AGENTS.md` files and at the top of the backlog.
 - **Active branch:** `modernise` in both repositories, pushed to GitHub since 2027-01-01, when the owner allowed it. `master` is not pushed to.
 - **Focus, agreed with the owner on 2026-12-28:** keep the Cygwin install to its own folder, in Cygwin's own way where there is one.
@@ -13,10 +13,10 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`.
 
 ## Current state
 
-- **Item in hand:** item 7, removing what an install leaves outside, started by the owner on 2027-01-01. Phase 6: the change passes on GitHub, the reviews are in, and all ten findings are being fixed.
-- **Last completed:** item 6, permissions and moving the folder, on 2027-01-01. It is on `modernise` in both repositories and not on `master`.
+- **Item in hand:** none.
+- **Last completed:** item 7, removing what an install leaves outside, on 2027-01-01. It is on `modernise` in both repositories and not on `master`.
 - **Models:** the owner said on 2026-12-31 that nothing runs on Fable. The session runs on Opus and writes the code, and subagents follow the routing table in `CLAUDE.md`.
-- **Next:** the fixes seen to pass on GitHub, then a review of them.
+- **Next:** item 8, documentation and closing the milestone, when the owner starts it.
 
 ## Item 7: what was found, and the direction
 
@@ -46,14 +46,17 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`.
   8. Started as another administrator, the user's own registry value stays. A network folder (`\??\UNC\`) is never matched.
   9. The reset of "lftpsync setup" says there is no task when Windows only refused to show it.
   10. Tests: not tried are a start without administrator rights, programs that start others, and the question for WinSCP alone. The new stage should run only where the sync stage does, and should not empty `setup` or delete a folder beside the install that it did not make.
+  - **What came of it:** a review of the fixes found two small gaps and a missing test, fixed too: an editor opened while the helper closes things is not forced either.
+  - The helper refuses to run in a terminal of its own folder, closes lftp and WinSCP only after a yes, and goes through the registry of every user who is signed in.
+  - **`[IO.File]::Create(path, size, DeleteOnClose)` makes the marker**, so Windows deletes it also when the helper is cut off. `New-Object IO.FileStream` with text for the options takes another constructor, or none.
+  - Cygwin lets the same user delete its value under `HKLM` without administrator rights (GitHub).
+  - In a test, `Set-Acl` does not find a key under `HKLM:` that is there, and `-Path` with a `*` finds nothing in a folder with brackets in its name.
+  - Not tried: a real standard user, another user who is signed in, real windows of WinSCP, ConEmu, Notepad++ and VSCode, and an editor opened while the question waits.
   - Not confirmed: closing ConEmu while a queued download runs may drop that job from the queue. The cross of the window should do the same today.
 - **Found by reading on 2027-01-01, nothing run:**
   - Our own code leaves three things outside: the `Installations` value, written again at each start; `setup\rootdir` from installs made before item 1, which their updaters still write; and the task, when the user makes one.
-  - Today's helper names eight programs and misses `lftp`, `mintty`, VSCode and the rest of ConEmu. The help texts show a list of ten, with `lftp` and `curl`, that the file does not have.
-  - A program belongs to this folder when its path starts with the folder and a backslash, in any case. Windows should not say where a program runs from when it was started as administrator and the helper was not (not tried).
   - The registry holds the real path, with junctions followed. `/.install-place` holds the same after a start. `Move-SyncTask` in `.core-cleanup` has the test for whose task it is.
   - The one task name is shared by all installs: "lftpsync setup" takes another install's task over, and its reset and `automation/5` delete it, without looking.
-  - `tests/Test-Install.ps1` replaces the text `/cygdrive/c/Windows/System32/SchTasks /Create` of the WinSCP file in two places.
   - Portable programs may leave something of their own, such as jump lists and `HKCU\Console\ConEmu`. Nothing tests that, because no test opens a window.
 
 ## Item 6: what was found, and the direction
@@ -85,7 +88,6 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`.
   - In a batch file, `%~f0` is worked out from the current folder when the file was started by a relative path. Read it before the folder changes.
   - Not tried: a task that has a saved password. The change should be refused, and each start then says so until "lftpsync setup" is run.
 - **Not put right after a move:** a sync that is due before the first start, a USB drive that only changed its letter, jobs still in the queue, a move from a folder last started by an older version.
-- **Found in the WinSCP layer, there before and not changed:** "lftpsync setup" cannot make a task for ONLOGON, because it always gives a time, which `schtasks` refuses for that schedule.
 - **How it was before item 6, found by reading:**
   - Cygwin's setup gives every file it writes permissions of its own, with inheritance off (`win32.cc`, `SE_DACL_PROTECTED`). No option stops it, and with `--root` it does not read `fstab`. So a reset has to follow it.
   - After the installer's setup, what runs is on `noacl`. So the installer can reset before the first start, with no marker. The updater runs setup again. Installs in use are reached by `system/.core-cleanup` only, which runs at every start and so needs a marker. Whether setup always writes `installed.db` anew is not known.
@@ -221,11 +223,11 @@ Found in phase 2, on 2026-12-31. **Tried** means it was run, the rest was read.
 ## Cautions
 
 - Do not run `system/scripts/lftpsync.sh` to probe an install: with empty settings it starts an `lftp` that waits for ever.
-- Do not run `help/remove usb.cmd` to probe an install: it stops programs by name across the whole PC.
+- Do not run `help/remove usb.cmd` or `help/remove from this pc.cmd` to probe an install: they close its programs and remove its registry values, its password files and its task.
 
 ## Latest verification
 
-- 2027-01-01, item 7 before the fixes of its review, on GitHub. Here (`4933e2b`, with skeleton `d838207`): `install`, `compat` (90 of 90), `features` (124 of 124), `download` (34 of 34 in each PowerShell) and `outside` pass. Skeleton (`d838207`): `install` (247 of 247) and `compat` (90 of 90) pass.
+- 2027-01-01, item 7 as finished, on GitHub. Here (`b479f38`): `install` (258 of 258), `compat` (90 of 90), `features` (124 of 124), `download` (34 of 34 in each PowerShell) and `outside` pass. Skeleton (`f31db53`): `install` and `compat` pass with the same counts. The helpers are tried with stand-ins for the programs, through a junction, a drive letter of `subst` and a network path, and without administrator rights. Most of the new checks were seen to fail first. No workflow file changed. `lock` was not run: it is in no workflow.
 - 2027-01-01, item 6 as finished, on GitHub. Here (`12eeeb0`): `install` (220 of 220), `compat` (90 of 90), `features` (124 of 124), `download` (34 of 34 in each PowerShell) and `outside` pass. Skeleton (`e6c134d`): `install` and `compat` pass with the same counts. The install is made in a folder with a space, brackets, a quote and an accent in its name, moved to another such name and back, with a real Windows task. Each new check for a fault in the code failed before its fix. No workflow file changed. `lock` was not run: it is in no workflow.
 - 2027-01-01, item 5 as finished, on GitHub. Here: `install` (157 of 157), `compat` (87 of 87), `features` (118 of 118), `download` (34 of 34 in each PowerShell) and `outside` pass. Skeleton: `install` and `compat` pass with the same counts. Each new check for a fault in the code failed before its fix. No workflow file changed. `lock` was not run: it is in no workflow.
 - 2027-01-01, item 4 as finished, on GitHub, the first item tested there. Here (`aff69c1`): `install` (74 of 74), `compat` (80 of 80), `features` (108 of 108), `download` (34 of 34 in each PowerShell) and `outside` pass. Skeleton (`d407042`, with that installer): `install` and `compat` pass with the same counts. The install is made in a folder with a space and an accent in its name, and the older install is moved to one with an accent. Each new check for a fault in the code failed before its fix. No workflow file changed. `lock` was not run: it is in no workflow.

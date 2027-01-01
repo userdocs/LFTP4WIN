@@ -104,17 +104,18 @@ The owner set this on 2026-12-30. The work is the installer, how it unpacks the 
   - **Added by the owner:** the first start after a move also puts the Windows task and the download folder of `lftpsync` right.
   - **Known traps, for later items too:** installs in use run `system/.core-cleanup` at every start with their old mount table, so it cannot assume `noacl`. `/tmp` is mounted with permissions of its own since item 5, because programs such as tmux need to lock others out there: leave `system/tmp` out of the reset and of the check. A `mkdir -m 700` fails on a `noacl` mount, a `chmod` does not. Measured: the reset takes about six seconds on a fresh install. `tests/Test-Compat.ps1` always tells the old updater not to update Cygwin, though its default is to do so, so it does not show what a Cygwin update does to the permissions of an install in use.
 
-- [ ] **7. Removing what an install leaves outside**
-  - **Goal:** a helper in `help` removes the registry value and the `lftpsync` scheduled task that belong to this folder, and no other install's. `help/remove usb.cmd` closes only programs that run from this folder. The WinSCP extension finds `schtasks` without a fixed `C:` drive.
-  - **Already decided:** design 6.3, 7.8 and 7.9.
+- [x] **7. Removing what an install leaves outside**
+  - **Goal:** `help/remove usb.cmd` closes only the programs of this folder and removes its registry values. `help/remove from this pc.cmd` does the same and deletes the `lftpsync` scheduled task when it is this folder's. Neither touches another install. The WinSCP extension finds `schtasks` without a fixed `C:` drive, and can make a task for ONLOGON.
+  - **Already decided:** design 6.3, 7.8 and 7.9. The owner changed 7.8 on 2027-01-01: unplugging keeps the task.
   - **Repositories:** both.
   - **Done when:** `install` and `compat` pass, with checks that this folder's programs are stopped, that a program from a folder beside it is left running, and that no registry value names this folder afterwards.
-  - **Earlier proposal:** plan task 7.
-  - **Known traps:** two installs side by side whose names start the same, such as `LFTP4WIN` and `LFTP4WIN2`. Today `remove usb.cmd` stops eight programs by name across the whole PC: never run it to probe.
-  - **The WinSCP layer:** finding `schtasks` without a fixed `C:` drive is an edit to `winscp_lftpsync_setup.WinSCPextension.sh`. Design 7.9 approved it on 2026-12-28, before the owner's rule of 2026-12-30, so phase 3 asks again. Without a yes, that part is left out.
+  - **Earlier proposal:** plan task 7, not followed.
+  - **Known traps:** two installs side by side whose names start the same, such as `LFTP4WIN` and `LFTP4WIN2`. Never run either helper to probe an install: they close its programs and remove its traces.
+  - **The WinSCP layer:** finding `schtasks` without a fixed `C:` drive is an edit to `winscp_lftpsync_setup.WinSCPextension.sh`. Design 7.9 approved it on 2026-12-28, before the owner's rule of 2026-12-30, so phase 3 asked again. The owner agreed on 2027-01-01, to that and to ONLOGON.
+  - **Left as it is:** all installs share the one task name, so "lftpsync setup" takes over the task of another install, and its reset and `automation/5` delete it. Programs kept outside `system`, such as in `downloads`, are not closed. Values and tasks of an earlier place stay.
 
 - [ ] **8. Documentation, and closing the milestone**
-  - **Goal:** `README.md` says what LFTP4WIN changes on a PC and how to undo it. Both `AGENTS.md` files carry the rules the milestone introduced. The skeleton's `help/readme.md` describes the removal helper. Phase 6 reviews both branches whole, from the commit that added this backlog.
+  - **Goal:** `README.md` says what LFTP4WIN changes on a PC and how to undo it. Both `AGENTS.md` files carry the rules the milestone introduced. The README names the two helpers of item 7 and what stays after a move. Phase 6 reviews both branches whole, from the commit that added this backlog.
   - **Already decided:** design 7.8 for the README, and 9 for the manual check, which is the owner's to run.
   - **Repositories:** both.
   - **Done when:** every gate passes in both repositories, and the owner has the list for the manual check.
@@ -167,10 +168,9 @@ Found while reading the code on 2026-12-28. None is an item yet. Fold one into t
 - The package list is in two places and differs: the skeleton's `system/.core-update-requirements` has `gnupg2`, `unzip`, `libjansson-devel`, `libjansson4` and `libiconv`, which the installer's `CYGWIN_PACKAGES` lacks. Item 11 covers it.
 - The start-up block (the environment, `portable-init.sh`, `kageant`) is written by the installer and repeated in the skeleton's `Double Click Me - WinSCP Startup.cmd`. The install test compares the list of variables in them. Item 10 covers the rest.
 - On a PC with more than one user, whoever can read the install folder can read the socket of `ssh-pageant` in `system\tmp` while a shell is open, and the `.ppk` files in `keys`. Shown on 2027-01-01 for the socket, also with the mount table from before item 5. Item 8 should say in `README.md` that the folder must then be one only its user can read.
-- An install from before item 1 has its folder in the registry. Cygwin's setup, started by hand without `--root`, finds the folder there, reads its `fstab` and should then offer `\` (found by reading, 2027-01-01). Nothing of ours starts it that way. Item 7 removes the value.
+- An install from before item 1 has its folder in the registry. Cygwin's setup, started by hand without `--root`, finds the folder there, reads its `fstab` and should then offer `\` (found by reading, 2027-01-01). Nothing of ours starts it that way. The helpers of item 7 remove the value.
 - `apt-cyg` ends with "You must install wget, tar, gawk and libiconv" in a fresh install on GitHub, with the old mount table too (2027-01-01). `libiconv` is not in `CYGWIN_PACKAGES`. Item 11 covers it.
 - `system/.core-update-excludes` names every path under `LFTP4WIN-CORE-master/`, so it only fits the `master` zip.
-- "lftpsync setup" cannot make a task for ONLOGON: it always gives a time, which `schtasks` refuses for that schedule (shown on GitHub, 2027-01-01). The fault is in the WinSCP layer, so the owner has to agree to the change.
 - `README.md` says the terminal is ConEmu when the default is mintty. That belongs to the item under "Set aside by the owner".
 - `tests/Test-Compat.ps1` tests the update of the skeleton with the updater of an old install. It does not update Cygwin itself. `tests/Test-Install.ps1` does, with the updater of the installer under test.
 - `home/.curlrc` holds `--insecure`. The owner decided on 2026-12-31, for item 3, to leave the file as it is: two notification functions that a WinSCP command calls read it. So these stay open: any other `curl` in an install checks no certificate, and the updater of an install made before item 3 downloads Cygwin's setup that way and runs it.
