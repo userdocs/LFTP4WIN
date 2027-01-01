@@ -376,7 +376,7 @@ function Install-Cygwin {
 
 # Writes the files that Cygwin reads when it starts.
 function Set-CygwinConfig {
-  param([string]$Root)
+  param([string]$Root, [string]$HomeFolder)
   Write-TextFile -Path "$Root\etc\fstab" -NewLine "`n" -Text @'
 # /etc/fstab
 # IMPORTANT: this files is recreated on each start by LFTP4WIN-terminal.cmd
@@ -387,15 +387,19 @@ function Set-CygwinConfig {
 #
 none /cygdrive cygdrive binary,noacl,posix=0,sparse,user 0 0
 '@
-  # The skeleton brings the same file, for installs that are updated. Without a skeleton this one stays.
-  Write-TextFile -Path "$Root\etc\nsswitch.conf" -NewLine "`n" -Text @'
-# Cygwin takes the user and group from Windows. The home folder is the
-# HOME that the launcher sets, so it follows the install folder.
+  # Each start writes this file again, in case the folder was moved: see Get-PortableInitText.
+  # In it %_ is a space and %% a percent sign, and a # starts a comment wherever it is.
+  $path = $HomeFolder.Replace('\', '/')
+  if ($path[1] -eq ':') { $path = '/cygdrive/' + $path.Substring(0, 1).ToLowerInvariant() + $path.Substring(2) }
+  $path = if ($path.Contains('#')) { 'env' } else { $path.Replace('%', '%%').Replace(' ', '%_') }
+  Write-TextFile -Path "$Root\etc\nsswitch.conf" -NewLine "`n" -Text (@'
+# Written by LFTP4WIN at each start. Cygwin takes the user and group from
+# Windows, and the home folder is the one of this install.
 passwd: db
 group: db
-db_home: env
+db_home: {HOME}
 db_shell: /bin/bash
-'@
+'@.Replace('{HOME}', $path))
   # Fix a symlink bug in Cygwin.
   Invoke-Program -FilePath "$Root\bin\ln.exe" -Argument '-fsn', '../usr/share/terminfo', '/lib/terminfo'
 }
@@ -712,7 +716,26 @@ source "/.core-cleanup"
 #
 
 '@
-  if (-not $Core) { $update = '' }
+  # An install with the skeleton gets these lines from .core-cleanup, which an older install has run at each start too.
+  $account = @'
+## Say where the home folder is, for ssh and others that ask for the home of the account and not for HOME
+#
+# At each start, because the folder can be moved. In nsswitch.conf %_ is a space and %% a percent sign. It cannot hold a name with a #
+#
+account_home="${HOME//%/%%}"
+account_home="${account_home// /%_}"
+[[ "$account_home" == *'#'* ]] && account_home='env'
+account_file="# Written by LFTP4WIN at each start. Cygwin takes the user and group from
+# Windows, and the home folder is the one of this install.
+passwd: db
+group: db
+db_home: $account_home
+db_shell: /bin/bash"
+[[ "$(cat /etc/nsswitch.conf 2> /dev/null)" == "$account_file" ]] || printf '%s\n' "$account_file" > /etc/nsswitch.conf
+#
+
+'@
+  if (-not $Core) { $update = $account }
   @'
 #!/usr/bin/env bash
 #
@@ -833,7 +856,7 @@ function Install-Lftp4win {
   # What Cygwin's setup and the programs of the install find in the environment.
   $env:LFTP4WIN_BASE = $base
   $env:LFTP4WIN_ROOT = $root
-  $env:HOME = "$base\home"
+  $env:HOME = Join-Path $base 'home'
   $env:GROUP = 'None'
   $env:GRP = $null
   $env:SHELL = '/bin/bash'
@@ -849,7 +872,7 @@ function Install-Lftp4win {
 
     Write-Host "`nRunning Cygwin setup`n"
     Install-Cygwin -Setup $setup -Root $root
-    Set-CygwinConfig -Root $root
+    Set-CygwinConfig -Root $root -HomeFolder $env:HOME
     if ($core) { Expand-Core -Archive $archive -Root $root -Destination $base }
   } finally {
     foreach ($file in $setup, $archive) { if ($file) { $file.Dispose() } }

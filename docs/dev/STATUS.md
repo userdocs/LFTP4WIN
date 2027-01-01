@@ -13,26 +13,27 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`.
 
 ## Current state
 
-- **Item in hand:** item 4, the user inside Cygwin is the Windows account. The owner said "continue" on 2026-12-31. The owner chose the smallest change and said to start on 2027-01-01. Phase 6: the change is pushed and reviewed, and the findings are with the owner. It must not reach `master` as it is: see the first finding.
+- **Item in hand:** item 4, the user inside Cygwin is the Windows account. The owner said "continue" on 2026-12-31. The owner chose the smallest change and said to start on 2027-01-01. Phase 6: the findings of the review are fixed, and the fixes are being reviewed.
 - **Last completed:** item 3, the installer in current PowerShell, on 2026-12-31. The owner had every finding of its review fixed.
 - **Models:** the owner said on 2026-12-31 that nothing runs on Fable. The session runs on Opus and writes the code, and subagents follow the routing table in `CLAUDE.md`.
-- **Next:** the owner decides what happens to the findings of item 4.
+- **Next:** the review of the fixes, then the summary of item 4.
 
 ## Item 4: what was found, and the proposals
 
 - **Phase 3:** nothing to ask. The design settles it.
 - **Found by reading, on 2026-12-31:**
   - Nothing in the skeleton's scripts reads the Windows user name, the group, `USERNAME`, `GROUP` or `GRP`. The WinSCP commands always name the server's user themselves.
-  - Without a skeleton, or with one that lacks `nsswitch.conf`, Cygwin's own default gives an account home under `system\home`, and `ssh` uses that one. So the installer has to write the file too.
-  - `help\start - vscode.cmd` sets no `HOME`. The `passwd` file makes up for that today, so it has to set it.
+  - Without a skeleton, or with one that lacks `nsswitch.conf`, Cygwin's own default gives an account home under `system\home`, and `ssh` uses that one. So the installer has to write the file.
+  - `help\start - vscode.cmd` sets no `HOME`. The `passwd` file made up for that, and now `nsswitch.conf` does.
   - `WinSCP.exe` started by itself, not through `Double Click Me`, has no `HOME` either. The commands that call a bare `bash` need the launcher's `PATH`, so they should already fail there. The others, such as the quick terminal, would get the Windows profile as home. Not tried.
 - **Tried:** Windows Terminal 1.25 passes the launcher's `HOME` on to a new tab, also in a window that was opened without it. So the `wt` choice in the WinSCP commands is safe.
 - **Chosen by the owner on 2026-12-31: the smallest change.** Old `passwd` and `group` files stay, unread, and a check keeps the two copies of `nsswitch.conf` equal. `WinSCP.exe` started by itself is not covered. The tests are pushed first and seen to fail on GitHub, then the change.
-- **Phase 6, findings of 2027-01-01, not fixed yet:**
-  - **An accent in the folder's path gives the account the wrong home.** Shown on GitHub: `ssh` no longer reads the user's settings, in a new install and in an older one after its update. With `db_home: env`, Cygwin's first process reads `HOME` in the code page of Windows and takes it for UTF-8. The `passwd` file did not have this fault. The cure is to write the path itself as `db_home` at every start, which departs from design 6.1. `system/.core-cleanup` runs at every start of an older install too. Nothing would then need `HOME` to find its home, `WinSCP.exe` started by itself and VSCode included.
-  - The `HOME` that `help\start - vscode.cmd` now sets also hides the user's own `.gitconfig` from the git in VSCode. Read, not tried.
-  - Tests: the check that both `nsswitch.conf` are equal passes when the skeleton has none; a server accepted once and then refused passes in `Test-Download.ps1`; a changed VSCode file ends the install test with no report; the group is not checked.
-  - Leftovers: the `mkgroup` and `bash` stand-ins in `Test-Features.ps1`, and lines here and in the backlog that say nothing is pushed or that the user name is not checked.
+- **Phase 6, findings of 2027-01-01. The owner had all of them fixed the same day:**
+  - **An accent in the folder's path gave the account the wrong home**, shown on GitHub: with `db_home: env`, Cygwin's first process reads `HOME` in the code page of Windows and takes it for UTF-8. So `nsswitch.conf` now holds the path itself, written at every start. This departs from design 6.1.
+  - **Who writes it:** the installer, in PowerShell; then each start, in `system/.core-cleanup` of the skeleton, which the start script of an older install runs too. Without a skeleton, `portable-init.sh` has the same lines. The skeleton has no `nsswitch.conf` of its own. The tests compare all three.
+  - **Nothing needs `HOME` to find its home any more**, `WinSCP.exe` started by itself and VSCode included. So `help\start - vscode.cmd` is as it was, and the git in VSCode keeps the user's own `.gitconfig`.
+  - A folder with a `#` in its name cannot be written in that file, where a `#` always starts a comment. It gets `db_home: env`, and with an accent as well its home is wrong. `portable-init.sh` has had a fault with a `#` for longer: its `sed` line for the package cache.
+  - After a move, the file names the old place until the first start from a launcher, as the `passwd` file did.
 - **Both proposals:** the installer writes the same `nsswitch.conf` as the skeleton, after Cygwin's setup and before the first Cygwin program it starts, and gives setup the folder's `HOME`. The launchers lose their `USERNAME` line. `SHELL`, `GROUP` and `GRP` stay for item 5.
   - Smallest: old `passwd` and `group` files stay where they are, unread.
   - Most robust: a reinstall deletes them, and the older-install test also runs the new installer over the old install.
@@ -86,7 +87,7 @@ Found in phase 2, on 2026-12-31. **Tried** means it was run, the rest was read.
 - **An update runs a program that nothing checked.** The updater fetches Cygwin's setup with the `curl` of the install, which reads `--insecure` in `home/.curlrc`, and runs it. `curl -q` skips that file for one call. Installs in use keep the updater they have, and updates leave `home` alone.
 - **`home/.curlrc` is also read** by the two notification functions in `system/etc/bash.bashrc`, which a WinSCP command calls, and by what users type. All the addresses in the skeleton are public ones with real certificates.
 - **Nothing in the skeleton uses `apt-cyg`.** `README.md` offers it to users. It is fetched from another project's `master` at every start, and that project has no releases.
-- **The generated files take little from the settings:** the user name, the name of Cygwin's setup, and whether the skeleton is installed.
+- **The generated files take little from the settings:** the user name (until item 4), the name of Cygwin's setup, and whether the skeleton is installed.
 - **No check today** for `--debug`, the proxy, the package manager, an install without the skeleton, other settings, a failing install, a second install over the first, a start from another folder, or a folder with a space.
 
 ## What item 2 left for later items
@@ -95,7 +96,7 @@ Found in phase 2, on 2026-12-31. **Tried** means it was run, the rest was read.
 - `portable-init.sh` and the updater of an old install report success whatever happened. Check what is there afterwards, not the exit code.
 - An update obeys the exclude list that is on disk before it, so a fault in a new list shows only at the second update.
 - The test names the line in each launcher that opens a window, the files that are the user's, and the files that are not installed. An item that changes one of those changes the test too.
-- It does not check the user name, because item 4 changes it, and it does not update Cygwin itself.
+- It checks the user name and the group since item 4. It does not update Cygwin itself.
 - `tests/Test-Lock.ps1` uses a temp folder, and so a lock, of its own.
 - To see the checks fail, give `-CorePath` a clone of the skeleton with breaks in it. The clone needs a Git name and address, or `git stash create` fails and the breaks are left out without a word.
 
