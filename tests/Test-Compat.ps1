@@ -13,7 +13,8 @@
   The stages are: install, start, update, start both ways, rename the folder,
   update again, start. The second update matters: an update leaves alone what
   the exclude list already on disk names, so a fault in a new list first shows
-  one update later.
+  one update later. Last, the installer in this repository runs over a second old
+  install, which is how its users get a new launcher and updater.
 
   The scripts of an old install report success whatever happened. That is why
   the checks look at what is there afterwards, and not only at exit codes.
@@ -99,6 +100,7 @@ $outsideBefore = $null
 $installRoots = @()
 $work = $null
 $finished = $false
+$firstDir = $null
 $savedChere = $env:CHERE_INVOKING
 
 try {
@@ -116,6 +118,8 @@ try {
   # The old installer writes its folder to the registry, and cygwin1.dll writes
   # it once for each place the folder has been.
   $installRoots = @($InstallDir, (Get-OutsideRealPath -Path $InstallDir) | ForEach-Object { "$_\system"; "$_$moved\system" })
+  $overDir = New-InstallFolder -Path (Join-Path $work 'over')
+  $installRoots += @($overDir, (Get-OutsideRealPath -Path $overDir) | ForEach-Object { "$_\system" })
   $outsideBefore = Get-OutsideRegistryState -Key 'HKCU\Software\Cygwin', 'HKLM\SOFTWARE\Cygwin'
 
   # With this set, a login shell stays in the caller's folder, and
@@ -331,6 +335,37 @@ echo "probe-end=yes"
     Test-Update -When 'second update, in a renamed folder' -UserHashes $userHashes
     Test-FromTerminal -When 'after the second update'
     Test-NoOwnPermission -When 'after the second update' -InstallDir $InstallDir
+
+    Write-Host ''
+    Write-Host '== The new installer over an old install'
+    $firstDir = $InstallDir
+    $InstallDir = $overDir
+    Copy-Replaced -Source $download -Destination "$InstallDir\LFTP4WIN-installer.cmd" -Old $coreUrl -New $coreUrl.Replace('master.zip', "$oldCore.zip") -Expected 2
+    $install = Invoke-Batch -Folder $InstallDir -Log "$work\over-old.log" -Line '.\LFTP4WIN-installer.cmd < nul' -TimeoutSeconds 1200
+    Test-That 'over an old install: the old installer succeeds' { $install.Text -match 'Installing \[LFTP4WIN Portable\] succeeded' }
+    New-Item -ItemType Directory -Path "$InstallDir\home\.ssh" -Force | Out-Null
+    [IO.File]::WriteAllText("$InstallDir\home\.ssh\config", "Host compat-host`n  HostName compat.invalid`n")
+    Test-FromTerminal -When 'before the new installer' -More @{ User = 'LFTP4WIN'; GroupFile = $true; OldMounts = $true }
+
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\LFTP4WIN-installer.cmd') -Destination "$InstallDir\LFTP4WIN-installer.cmd" -Force
+    $saved = $env:LFTP4WIN_UNATTENDED, $env:LFTP4WIN_CORE_URL
+    try {
+      $env:LFTP4WIN_UNATTENDED = '1'
+      $env:LFTP4WIN_CORE_URL = ([Uri]$newZip).AbsoluteUri
+      $install = Invoke-Batch -Folder $InstallDir -Log "$work\over-new.log" -Line '.\LFTP4WIN-installer.cmd < nul' -TimeoutSeconds 1200
+    } finally {
+      $env:LFTP4WIN_UNATTENDED, $env:LFTP4WIN_CORE_URL = $saved
+    }
+    $made = $install.Exit -eq 0 -and $install.Text -match 'Installing \[LFTP4WIN Portable\] succeeded'
+    if (-not $made) { ($install.Text -split '\r?\n') | Select-Object -Last 15 | ForEach-Object { Write-Host "       $_" } }
+    Test-That 'over an old install: the new installer succeeds' { $made }
+    foreach ($file in 'LFTP4WIN-updater.cmd', 'LFTP4WIN-terminal.cmd', 'system\portable-init.sh') {
+      Test-That "over an old install: $file is the new one" {
+        (Get-FileHash -LiteralPath "$InstallDir\$file").Hash -eq (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot "golden\$(Split-Path $file -Leaf)")).Hash
+      }
+    }
+    Test-FromTerminal -When 'after the new installer'
+    Test-NoOwnPermission -When 'after the new installer' -InstallDir $InstallDir
   } else {
     ($install.Text -split '\r?\n') | Select-Object -Last 15 | ForEach-Object { Write-Host "       $_" }
   }
@@ -348,13 +383,14 @@ echo "probe-end=yes"
     if ($null -ne $savedChere) { $env:CHERE_INVOKING = $savedChere }
     # Only programs that run from the install, such as one a time limit left over.
     foreach ($process in Get-Process) {
-      if ($InstallDir -and $process.Path -and $process.Path.StartsWith("$InstallDir\", 'OrdinalIgnoreCase')) {
+      if ($process.Path -and ($InstallDir, $firstDir | Where-Object { $_ -and $process.Path.StartsWith("$_\", 'OrdinalIgnoreCase') })) {
         Write-Host "Stopping $($process.Name), which was left running."
         Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
       }
     }
     if ($finished -and -not $Keep) {
-      foreach ($folder in $InstallDir, $work) {
+      foreach ($folder in $InstallDir, $firstDir, $work) {
+        if (-not $folder) { continue }
         try {
           if (Test-Path -LiteralPath $folder) { Remove-Item -LiteralPath $folder -Recurse -Force }
         } catch {
