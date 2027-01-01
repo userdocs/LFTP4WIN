@@ -7,16 +7,16 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`.
 - **Workflow:** the `feature-dev` plugin, one backlog item at a time. The owner chose it on 2026-12-29 in place of the superpowers workflow, which is archived in `docs/dev/archive/superpowers/`.
 - **Backlog:** `docs/dev/BACKLOG.md`: twelve items in two milestones. Items 1 to 3 are done. The owner asked on 2026-12-30 for the installer to be brought in line with current PowerShell, unattended as now, with no feature lost except obsolete ones such as 32-bit, and with security first: that is item 3, and the items after it moved up by one. Taking ConEmu out is not one of them: the owner asked for it on 2026-12-29 and set it aside on 2026-12-30, to handle later. What was found about it is kept under "Set aside by the owner" in the backlog, and no agent starts it.
 - **Scope, set by the owner on 2026-12-30:** the installer, how it unpacks the skeleton, and the Cygwin environment an install ends with. The WinSCP custom commands and the scripts they run are not changed and must keep working. The rule is in both `AGENTS.md` files and at the top of the backlog.
-- **Active branch:** `modernise` in both repositories, local only. Neither is pushed: `pre-push` refuses until the owner runs `git config userdocs.allowPush true` in each.
+- **Active branch:** `modernise` in both repositories, pushed to GitHub since 2027-01-01, when the owner allowed it. `master` is not pushed to.
 - **Focus, agreed with the owner on 2026-12-28:** keep the Cygwin install to its own folder, in Cygwin's own way where there is one.
 - **Requirement for that:** `docs/dev/archive/superpowers/specs/2026-12-28-install-isolation-design.md`, approved by the owner on 2026-12-28, including the user-name change in its section 6.1. It is archived with the workflow that produced it, and what it decides still stands.
 
 ## Current state
 
-- **Item in hand:** item 4, the user inside Cygwin is the Windows account. The owner said "continue" on 2026-12-31. Phase 4 is done: the owner chose the smallest change. No code is written.
+- **Item in hand:** item 4, the user inside Cygwin is the Windows account. The owner said "continue" on 2026-12-31. The owner chose the smallest change and said to start on 2027-01-01. Phase 5: the change is written and pushed.
 - **Last completed:** item 3, the installer in current PowerShell, on 2026-12-31. The owner had every finding of its review fixed.
 - **Models:** the owner said on 2026-12-31 that nothing runs on Fable. The session runs on Opus and writes the code, and subagents follow the routing table in `CLAUDE.md`.
-- **Next:** the owner says when to begin phase 5 of item 4, and allows the push that the tests need.
+- **Next:** every job of item 4 passes on GitHub, then its review (phase 6).
 
 ## Item 4: what was found, and the proposals
 
@@ -104,7 +104,6 @@ Found in phase 2, on 2026-12-31. **Tried** means it was run, the rest was read.
 
 ## Open, not blocking
 
-- The workflows have never run on GitHub, because nothing is pushed.
 - The skeleton's `export-ignore` lines are proven with `git archive` only.
 - Test installs made before item 1 left 8 values under `HKCU\Software\Cygwin\Installations` on the development PC (the ones naming `lftp4win-test-*` or `scratchpad`), and `setup\rootdir` and `setup\x86_64\rootdir` still name one of them. The other 20 values there are not from the tests. The owner has been asked whether to remove the 8 and the two. The test now takes back what it caused; an install that is kept and started later writes its one value again.
 - The rest is under "The owner's steps" and "Loose ends" in the backlog.

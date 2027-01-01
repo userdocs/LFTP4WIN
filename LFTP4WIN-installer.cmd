@@ -49,9 +49,6 @@ if /i "%~1"=="--debug" set "LFTP4WIN_DEBUG=yes"
 set PROXY_HOST=
 set PROXY_PORT=8080
 
-:: Choose a user name that will be used to configure Cygwin. This user will be a clone of the account running the installation script renamed as the setting chosen.
-set LFTP4WIN_USERNAME=LFTP4WIN
-
 :: Show the packet manager if you need to specify a program version during installation instead of using the current release (default), like openssh 7.9 instead of 8.0 for Lftp.
 set CYGWIN_PACKET_MANAGER=
 
@@ -377,9 +374,9 @@ function Install-Cygwin {
   Invoke-Program -FilePath $Setup.Name -Argument $argument
 }
 
-# Makes the Windows user a Cygwin user with the name chosen and the home folder here.
-function Set-CygwinAccount {
-  param([string]$Root, [string]$HomeFolder)
+# Writes the files that Cygwin reads when it starts.
+function Set-CygwinConfig {
+  param([string]$Root)
   Write-TextFile -Path "$Root\etc\fstab" -NewLine "`n" -Text @'
 # /etc/fstab
 # IMPORTANT: this files is recreated on each start by LFTP4WIN-terminal.cmd
@@ -390,11 +387,15 @@ function Set-CygwinAccount {
 #
 none /cygdrive cygdrive binary,noacl,posix=0,sparse,user 0 0
 '@
-  $group = Invoke-Program -FilePath "$Root\bin\mkgroup.exe" -Argument '-c' -PassOutput
-  Write-TextFile -Path "$Root\etc\group" -Text $group.TrimEnd() -NewLine "`n"
-  $user = (Invoke-Program -FilePath "$Root\bin\mkpasswd.exe" -Argument '-c' -PassOutput).Split(':')
-  $homePath = (Invoke-Program -FilePath "$Root\bin\cygpath.exe" -Argument '-u', $HomeFolder -PassOutput).TrimEnd()
-  Write-TextFile -Path "$Root\etc\passwd" -Text "${env:USERNAME}:*:1001:$($user[3]):$($user[4]):${homePath}:/bin/bash" -NewLine "`n"
+  # The skeleton brings the same file, for installs that are updated. Without a skeleton this one stays.
+  Write-TextFile -Path "$Root\etc\nsswitch.conf" -NewLine "`n" -Text @'
+# Cygwin takes the user and group from Windows. The home folder is the
+# HOME that the launcher sets, so it follows the install folder.
+passwd: db
+group: db
+db_home: env
+db_shell: /bin/bash
+'@
   # Fix a symlink bug in Cygwin.
   Invoke-Program -FilePath "$Root\bin\ln.exe" -Argument '-fsn', '../usr/share/terminfo', '/lib/terminfo'
 }
@@ -443,7 +444,6 @@ set "INSTALL_TEMP=%~dp0system\tmp"
 set "CYGWIN_SETUP_EXE=setup-x86_64.exe"
 set "CORE_UPDATE=no"
 set "PATH=%LFTP4WIN_ROOT%\bin"
-set "USERNAME={USERNAME}"
 set "HOME=%LFTP4WIN_BASE%home"
 set "GROUP=None"
 set "GRP="
@@ -684,7 +684,7 @@ REM PowerShell does the check, with the script at the end of this file.
     exit /b 0
 
 {CHECK}
-'@.Replace('{USERNAME}', $env:USERNAME).Replace('{CHECK}', $check)
+'@.Replace('{CHECK}', $check)
 }
 
 function Get-PortableInitText {
@@ -716,14 +716,7 @@ source "/.core-cleanup"
   @'
 #!/usr/bin/env bash
 #
-## Map Current Windows User to root user
-#
 unset HISTFILE
-#
-USER_SID="$(mkpasswd -c | cut -d':' -f 5)"
-echo "Mapping Windows user '$USER_SID' to cygwin '$USERNAME' in /etc/passwd"
-mkgroup -c > /etc/group
-echo "$USERNAME:*:1001:$(mkpasswd -c | cut -d':' -f 4):$(mkpasswd -c | cut -d':' -f 5):$HOME:/bin/bash" > /etc/passwd
 #
 ## Create required directories
 #
@@ -772,7 +765,6 @@ set LFTP4WIN_BASE=%~dp0
 set LFTP4WIN_ROOT=%~dp0system
 
 set PATH=%LFTP4WIN_ROOT%\bin
-set USERNAME={USERNAME}
 set HOME=%LFTP4WIN_BASE%home
 set GROUP=None
 set GRP=
@@ -809,7 +801,7 @@ if "%TERMINAL%" == "mintty" (
 if "%TERMINAL%" == "wt" (
   start "" wt -w 0 nt --title LFTP4WIN "%LFTP4WIN_ROOT%\bin\bash.exe" -li
 )
-'@.Replace('{USERNAME}', $env:USERNAME).Replace('{CONEMU}', $conemu)
+'@.Replace('{CONEMU}', $conemu)
 }
 
 # Nothing is lost when one of these cannot be deleted, so that does not fail the install.
@@ -831,20 +823,17 @@ function Install-Lftp4win {
   $temp = Join-Path $root 'tmp'
 
   # A space at the end of a settings line is easy to leave and hard to see. Quotes are not part of a value either.
-  foreach ($name in 'PROXY_HOST', 'PROXY_PORT', 'LFTP4WIN_USERNAME', 'CYGWIN_PACKET_MANAGER', 'CYGWIN_PACKAGES', 'INSTALL_LFTP4WIN_CORE', 'LFTP4WIN_CORE_URL', 'CYGWIN_MIRROR', 'DELETE_CYGWIN_PACKAGE_CACHE') {
+  foreach ($name in 'PROXY_HOST', 'PROXY_PORT', 'CYGWIN_PACKET_MANAGER', 'CYGWIN_PACKAGES', 'INSTALL_LFTP4WIN_CORE', 'LFTP4WIN_CORE_URL', 'CYGWIN_MIRROR', 'DELETE_CYGWIN_PACKAGE_CACHE') {
     [Environment]::SetEnvironmentVariable($name, "$([Environment]::GetEnvironmentVariable($name))".Trim(" `t`""))
   }
   $core = $env:INSTALL_LFTP4WIN_CORE -eq 'yes'
 
-  if ($env:LFTP4WIN_USERNAME -notmatch '^[A-Za-z0-9._-]+( [A-Za-z0-9._-]+)*$') {
-    throw 'LFTP4WIN_USERNAME, at the top of the installer, can have letters without accents, digits, dots, dashes, underscores and single spaces.'
-  }
   if (-not [Environment]::Is64BitOperatingSystem) { throw 'Cygwin needs a 64-bit Windows.' }
 
   # What Cygwin's setup and the programs of the install find in the environment.
   $env:LFTP4WIN_BASE = $base
   $env:LFTP4WIN_ROOT = $root
-  $env:USERNAME = $env:LFTP4WIN_USERNAME
+  $env:HOME = "$base\home"
   $env:GROUP = 'None'
   $env:GRP = $null
   $env:SHELL = '/bin/bash'
@@ -860,7 +849,7 @@ function Install-Lftp4win {
 
     Write-Host "`nRunning Cygwin setup`n"
     Install-Cygwin -Setup $setup -Root $root
-    Set-CygwinAccount -Root $root -HomeFolder "$base\home"
+    Set-CygwinConfig -Root $root
     if ($core) { Expand-Core -Archive $archive -Root $root -Destination $base }
   } finally {
     foreach ($file in $setup, $archive) { if ($file) { $file.Dispose() } }

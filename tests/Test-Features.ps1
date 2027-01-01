@@ -82,7 +82,7 @@ static class StandIn {
       string bin = Path.Combine(root, "bin");
       Directory.CreateDirectory(bin);
       Directory.CreateDirectory(Path.Combine(root, "etc"));
-      foreach (string tool in new[] { "bash", "curl", "mkgroup", "mkpasswd", "cygpath", "ln", "touch", "sed", "cut" })
+      foreach (string tool in new[] { "bash", "curl", "mkgroup", "ln", "touch", "sed", "cut" })
         File.Copy(self, Path.Combine(bin, tool + ".exe"), true);
       File.Copy(Path.Combine(Environment.SystemDirectory, "tar.exe"), Path.Combine(bin, "bsdtar.exe"), true);
       // Cygwin comes with one of its own.
@@ -107,13 +107,6 @@ static class StandIn {
         return 0;
       case "mkgroup":
         output.WriteLine("None:S-1-5-21-1-2-3-513:197121:");
-        return 0;
-      case "mkpasswd":
-        output.WriteLine("winuser:*:1001:197121:U-PC\\winuser,S-1-5-21-1-2-3-1001:/home/winuser:/bin/bash");
-        return 0;
-      case "cygpath":
-        string path = args.Last().TrimEnd('\\');
-        output.WriteLine("/cygdrive/" + char.ToLowerInvariant(path[0]) + path.Substring(2).Replace('\\', '/'));
         return 0;
       case "bash":
         // What the installer from before PowerShell builds in bash.
@@ -233,7 +226,7 @@ function New-Skeleton {
 
 # Puts the installer into a folder, with settings changed as a user would.
 function New-Case {
-  param([string]$Folder, [hashtable]$Setting = @{}, [switch]$NoWindowsPowerShell)
+  param([string]$Folder, [hashtable]$Setting = @{}, [switch]$NoWindowsPowerShell, [switch]$NoPowerShell7)
   $dir = Join-Path $work $Folder
   New-Item -ItemType Directory -Path $dir -Force | Out-Null
   $text = $installerText
@@ -252,6 +245,12 @@ function New-Case {
     $at = $text.IndexOf('v1.0\powershell.exe')
     if ($at -lt 0) { throw 'The path of Windows PowerShell was not found.' }
     $text = $text.Remove($at, 'v1.0\powershell.exe'.Length).Insert($at, 'v1.0\gone.exe')
+  }
+  if ($NoPowerShell7) {
+    # Not with another ProgramFiles in the environment: Windows puts its own back for each program it starts.
+    $at = $text.IndexOf('PowerShell\7\pwsh.exe')
+    if ($at -lt 0) { throw 'The path of PowerShell 7 was not found.' }
+    $text = $text.Remove($at, 'PowerShell\7\pwsh.exe'.Length).Insert($at, 'PowerShell\7\gone.exe')
   }
   [IO.File]::WriteAllBytes("$dir\LFTP4WIN-installer.cmd", $latin1.GetBytes($text))
   $dir
@@ -462,8 +461,9 @@ try {
     # What cmd gets when a file with this name is dropped on the installer.
     $null = Invoke-Case -Dir $dir -CoreUrl $skeleton -Argument 'x)do,curl,.txt'
     Test-That 'a dropped file with a name like a command is not run' { -not (Test-Path -LiteralPath "$dir\planted-ran.txt") }
-    $noShell = @{ ProgramFiles = "$work\none"; LOCALAPPDATA = "$work\none" }
-    $dir = New-Case -Folder 'no-shell' -NoWindowsPowerShell
+    # The one from the Store is found through LOCALAPPDATA.
+    $noShell = @{ LOCALAPPDATA = "$work\none" }
+    $dir = New-Case -Folder 'no-shell' -NoWindowsPowerShell -NoPowerShell7
     $run = Invoke-Case -Dir $dir -CoreUrl $skeleton -Environment $noShell
     if ($run.Text -notmatch 'PowerShell was not found') { Write-Host $run.Text }
     Test-That 'without any PowerShell: says so and fails' { $run.Exit -eq 1 -and $run.Text -match 'PowerShell was not found' -and -not $run.Setup }
@@ -483,7 +483,8 @@ try {
     Test-That 'updater: does not say so when it could not look' {
       $file = "$dir\LFTP4WIN-updater.cmd"
       Copy-Replaced -Source $file -Destination "$dir\no-shell.cmd" -Old 'v1.0\powershell.exe' -New 'v1.0\gone.exe'
-      $blind = Invoke-Case -Dir $dir -File 'no-shell.cmd' -InputFile $answers -Environment @{ ProgramFiles = "$work\none"; LOCALAPPDATA = "$work\none" }
+      Copy-Replaced -Source "$dir\no-shell.cmd" -Destination "$dir\no-shell.cmd" -Old 'PowerShell\7\pwsh.exe' -New 'PowerShell\7\gone.exe'
+      $blind = Invoke-Case -Dir $dir -File 'no-shell.cmd' -InputFile $answers -Environment $noShell
       if ($blind.Text -notmatch 'PowerShell was not found') { Write-Host $blind.Text }
       $blind.Exit -eq 1 -and $blind.Text -match 'PowerShell was not found' -and $blind.Text -notmatch 'not signed' -and -not $blind.Setup
     }
