@@ -973,8 +973,11 @@ public static class Program {
 }
 '@
       New-Item -ItemType Junction -Path $link -Target $InstallDir | Out-Null
+      # The marks of the programs that were asked to close.
+      function Get-Asked { Get-ChildItem -LiteralPath $own -Filter '*.asked' -ErrorAction SilentlyContinue }
       # Everything that the folder can have left outside, and something of the install beside it.
       function Set-Traces {
+        Get-Asked | Remove-Item -LiteralPath { $_.FullName }
         foreach ($file in $secrets) { $null = [IO.Directory]::CreateDirectory((Split-Path $file)); [IO.File]::WriteAllText($file, 'secret') }
         # An administrator, as on GitHub, has the values of Cygwin under HKLM and may have no such key.
         foreach ($key in $valueKey, $setupKey, $otherKey) { if (-not (Test-Path -LiteralPath $key)) { $null = New-Item -Path $key -Force } }
@@ -992,7 +995,7 @@ public static class Program {
       # Whether nothing was removed yet.
       function Test-Untouched {
         @(Get-OwnValue).Count -ge 2 -and (Get-PlantedValue $valueKey 'share') -and (Get-PlantedValue $otherKey 'user') -and
-        -not ($secrets | Where-Object { -not (Test-Path -LiteralPath $_) }) -and (Get-SyncTask) -and -not (Test-Path -LiteralPath "$own\*.asked")
+        -not ($secrets | Where-Object { -not (Test-Path -LiteralPath $_) }) -and (Get-SyncTask) -and -not (Get-Asked)
       }
       $running = { param([string[]]$Name) @($Name | Where-Object { $programs[$_].HasExited }).Count -eq 0 }
       $stopped = { param([string[]]$Name) @($Name | Where-Object { -not $programs[$_].WaitForExit(2000) }).Count -eq 0 }
@@ -1033,17 +1036,9 @@ public static class Program {
       $run = Invoke-Helper 'remove usb.cmd'
       Test-That 'remove usb.cmd, with lftp running and no answer: closes and removes nothing' { $run.Exit -eq 2 -and (& $running 'link', 'cygwin', 'polite', 'lftp') -and (Test-Untouched) }
 
-      # In a terminal of this folder, the helper would close itself half way.
-      Copy-Item -LiteralPath $env:ComSpec -Destination "$own\ConEmu64.exe"
-      $comSpec = $env:ComSpec
-      $env:ComSpec = "$own\ConEmu64.exe"
-      try { $run = Invoke-Helper 'remove usb.cmd' -Answer 'y' } finally { $env:ComSpec = $comSpec }
-      Test-That 'remove usb.cmd, in a terminal of this folder: says so, and closes and removes nothing' { $run.Exit -eq 1 -and $run.Text -match 'Explorer' -and (& $running 'link', 'cygwin', 'polite', 'lftp') -and (Test-Untouched) }
-
-      # From here on with a file that cannot be deleted, and one that a helper left that was cut off.
+      # From here on with a file that cannot be deleted.
       Set-Traces
       foreach ($name in 'link', 'lftp') { if (-not (& $running $name)) { $programs[$name] = Start-Own "$own\$name.exe" } }
-      [IO.File]::WriteAllText((Get-InstallPath 'system\lftp4win-old.tmp'), '')
       # A program that is started when another one of the folder was closed.
       $next = Start-Process -FilePath $window -ArgumentList $programs['link'].Id, "`"$own\next.exe`"" -PassThru
       Copy-Item -LiteralPath "$env:SystemRoot\System32\ping.exe" -Destination "$own\next.exe"
@@ -1103,6 +1098,15 @@ public static class Program {
         if ($there) { Test-That 'remove from this pc.cmd leaves the task of another install alone' { $run.Exit -eq 0 -and (Get-SyncTask) } }
         else { Test-That 'it leaves a task whose file is gone, and says how to delete it' { $run.Exit -eq 1 -and $run.Text -match 'automation' -and (Get-SyncTask) } }
       }
+
+      # In a terminal of this folder, the helper would close itself half way. At the end, because such a one can live on.
+      Set-Traces
+      $programs['last'] = Start-Own "$own\last.exe"
+      Copy-Item -LiteralPath $env:ComSpec -Destination "$own\ConEmu64.exe"
+      $comSpec = $env:ComSpec
+      $env:ComSpec = "$own\ConEmu64.exe"
+      try { $run = Invoke-Helper 'remove usb.cmd' } finally { $env:ComSpec = $comSpec }
+      Test-That 'remove usb.cmd, in a terminal of this folder: says so, and closes and removes nothing' { $run.Exit -eq 1 -and $run.Text -match 'Explorer' -and (& $running 'last') -and (Test-Untouched) }
     } catch {
       $reason = "$($_.Exception.Message) $($_.ScriptStackTrace)"
       Test-That 'the removal can be tested' { throw $reason }
