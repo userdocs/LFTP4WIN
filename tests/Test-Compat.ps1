@@ -131,7 +131,7 @@ try {
   # window runs the probe instead, in the environment the launcher made. bash has
   # no path in front, as in the WinSCP commands, so that a wrong PATH shows.
   function Test-Start {
-    param([string]$When, [string]$Launcher, [string]$WindowLine, [string]$User = [Environment]::UserName, [switch]$GroupFile)
+    param([string]$When, [string]$Launcher, [string]$WindowLine, [string]$User = [Environment]::UserName, [switch]$GroupFile, [switch]$OldMounts)
     Write-Host ''
     Write-Host "== Start $When, with $Launcher"
     $copy = 'compat-start.cmd'
@@ -157,6 +157,13 @@ try {
     Test-That "${When}: the user inside is $User" { $found['user'] -eq $User }
     # The old scripts write a group file at every start. It counts only as long as the old skeleton is there.
     Test-That "${When}: the group file is $(if ($GroupFile) { 'read' } else { 'not read' })" { $found['group'] -eq $(if ($GroupFile) { 'read' } else { 'unread' }) }
+    # The old launcher writes its own mount table at every start, and the new skeleton puts it right before the shell opens.
+    Test-That "${When}: Cygwin leaves the permissions to $(if ($OldMounts) { 'itself' } else { 'Windows' })" { $found['noacl'] -eq $(if ($OldMounts) { '0' } else { '3' }) }
+    if (-not $OldMounts) {
+      Test-That "${When}: fstab is the one in tests/golden" {
+        (Get-FileHash -LiteralPath "$InstallDir\system\etc\fstab").Hash -eq (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'golden\fstab')).Hash
+      }
+    }
     Test-That "${When}: ssh reads the user's own settings" { $found['ssh'] -eq 'hostname compat.invalid' }
     Test-That "${When}: lftp runs" { $found['lftp'] -like 'LFTP*' }
     Test-That "${When}: the shell has the functions the WinSCP commands use" { $found['functions'] -eq 'function function' }
@@ -255,6 +262,7 @@ echo "probe-account=$(cygpath -w "$(getent passwd "$(id -un)" | cut -d: -f6)")"
 echo 'compat-group:S-1-5-32-9999:4242:' >> /etc/group
 echo "probe-group=$(getent group compat-group > /dev/null && echo read || echo unread)"
 echo "probe-ssh=$(ssh -G compat-host | grep '^hostname ')"
+echo "probe-noacl=$(mount | grep -cE ' on (/|/usr/bin|/usr/lib) type [^ ]+ \(binary,noacl')"
 echo "probe-lftp=$(lftp --version | head -n 1)"
 echo "probe-functions=$(echo $(type -t winscp_to_bash lftp_conf_override))"
 echo "probe-agent=$([[ -S "$SSH_AUTH_SOCK" ]] && echo yes || echo no)"
@@ -289,7 +297,7 @@ echo "probe-end=yes"
     foreach ($file in $userFiles) { [IO.File]::AppendAllText((Join-Path $InstallDir $file), "`n# the user's own line`n") }
 
     # The old skeleton leaves the user to the passwd file that the old scripts write.
-    Test-FromTerminal -When 'before the update' -More @{ User = 'LFTP4WIN'; GroupFile = $true }
+    Test-FromTerminal -When 'before the update' -More @{ User = 'LFTP4WIN'; GroupFile = $true; OldMounts = $true }
     $userHashes = Get-UserFileHash
 
     Test-Update -When 'first update' -UserHashes $userHashes

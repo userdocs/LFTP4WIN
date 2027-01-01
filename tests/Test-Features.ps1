@@ -75,6 +75,10 @@ static class StandIn {
       else try { using (File.Open(zip, FileMode.Open, FileAccess.Write, FileShare.ReadWrite)) held = "no"; } catch (IOException) { }
       File.AppendAllText(log, "held\t" + held + "\n");
       File.AppendAllText(log, "home\t" + Environment.GetEnvironmentVariable("HOME") + "\n");
+      File.AppendAllText(log, "cygwin\t" + Environment.GetEnvironmentVariable("CYGWIN") + "\n");
+      string[] outside = { "LFTP_HOME", "CURL_HOME", "BASH_ENV", "ENV", "CHERE_INVOKING", "GROUP", "GRP" };
+      foreach (string set in Environment.GetEnvironmentVariables().Keys)
+        if (set.StartsWith("XDG_") || outside.Contains(set)) File.AppendAllText(log, "outside\t" + set + "\n");
       string root = After(args, "--root");
       string bin = Path.Combine(root, "bin");
       Directory.CreateDirectory(bin);
@@ -297,7 +301,7 @@ function Test-Golden {
   Test-That "${When}: generates system\etc\nsswitch.conf as it should be" {
     $latin1.GetString([IO.File]::ReadAllBytes("$Dir\system\etc\nsswitch.conf")) -ceq $latin1.GetString([Text.Encoding]::UTF8.GetBytes((Get-ExpectedAccountFile -InstallDir $Dir)))
   }
-  foreach ($file in 'LFTP4WIN-updater.cmd', 'LFTP4WIN-terminal.cmd', 'system\portable-init.sh') {
+  foreach ($file in 'LFTP4WIN-updater.cmd', 'LFTP4WIN-terminal.cmd', 'system\portable-init.sh', 'system\etc\fstab') {
     $from = Join-Path $Folder (Split-Path $file -Leaf)
     if (-not (Test-Path -LiteralPath $from)) { $from = Join-Path $golden (Split-Path $file -Leaf) }
     Test-That "${When}: generates $file as it should be" {
@@ -314,7 +318,9 @@ try {
   # -------------------------------------------------------------------------
   Write-Host '== As it comes'
   $dir = New-Case -Folder 'default'
-  $run = Invoke-Case -Dir $dir -CoreUrl $skeleton
+  $outside = @{ CYGWIN = 'winsymlinks:native' }
+  foreach ($name in 'XDG_CONFIG_HOME', 'XDG_RUNTIME_DIR', 'LFTP_HOME', 'CURL_HOME', 'BASH_ENV', 'ENV', 'CHERE_INVOKING') { $outside[$name] = "$work\outside" }
+  $run = Invoke-Case -Dir $dir -CoreUrl $skeleton -Environment $outside
   if ($run.Exit -ne 0) { Write-Host $run.Text }
   Test-That 'default: ends with exit code 0' { $run.Exit -eq 0 -and $run.Text -match 'Installing \[LFTP4WIN Portable\] succeeded' }
   Test-That 'default: Cygwin setup gets the switches it always got' {
@@ -329,7 +335,8 @@ try {
   Test-That 'default: the packages' {
     (Get-SetupValue $run '--packages') -ceq 'wget,ca-certificates,gnupg,bsdtar,bash-completion,curl,lftp,ssh-pageant,openssh,openssl,sshpass,procps-ng'
   }
-  Test-That 'default: fstab mounts /cygdrive' { (Get-Content -LiteralPath "$dir\system\etc\fstab") -contains 'none /cygdrive cygdrive binary,noacl,posix=0,sparse,user 0 0' }
+  Test-That 'default: Cygwin setup gets none of the variables set outside' { $run.Setup -and -not ($run.Calls -like "outside`t*") }
+  Test-That 'default: Cygwin makes links that survive a copy' { $run.Calls -ccontains "cygwin`twinsymlinks:sys" }
   Test-That 'default: writes no passwd and no group' { -not (Test-Path -LiteralPath "$dir\system\etc\passwd") -and -not (Test-Path -LiteralPath "$dir\system\etc\group") }
   Test-That 'default: says where the user comes from before a Cygwin program runs' { $run.Calls -ccontains "accounts`tyes" }
   Test-That 'default: Cygwin setup gets the home here, not another one' { $run.Calls -ccontains "home`t$dir\home" }
@@ -348,8 +355,11 @@ try {
   Set-Content -LiteralPath "$dir\home\my own file.txt" -Value 'mine'
   # An install from before nsswitch.conf has this one, which Cygwin no longer reads.
   Set-Content -LiteralPath "$dir\system\etc\passwd" -Value 'from before'
-  $run = Invoke-Case -Dir $dir -CoreUrl $skeleton
+  # An older skeleton has a mount table of its own.
+  $older = New-Skeleton -Name 'older' -More @{ 'LFTP4WIN-CORE-master/system/etc/fstab' = 'from an older skeleton' }
+  $run = Invoke-Case -Dir $dir -CoreUrl $older
   Test-That 'again: ends with exit code 0' { $run.Exit -eq 0 }
+  Test-Golden -When 'again, with an older skeleton' -Dir $dir
   Test-That 'again: leaves an old passwd alone' { (Get-Content -LiteralPath "$dir\system\etc\passwd") -eq 'from before' }
   Test-That 'again: puts the skeleton back as it came' { (Get-Content -LiteralPath "$dir\system\etc\lftp.conf") -eq 'from the skeleton' }
   Test-That 'again: leaves what is not in the skeleton' { (Get-Content -LiteralPath "$dir\home\my own file.txt") -eq 'mine' }

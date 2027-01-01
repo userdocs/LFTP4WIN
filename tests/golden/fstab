@@ -1,0 +1,6 @@
+# The mount table of LFTP4WIN, the same in every install. It names no folder, so that
+# the install can be moved. With noacl, Cygwin leaves the permissions to Windows.
+/ / ntfs override,bind,binary,noacl 0 0
+/bin /usr/bin ntfs override,bind,binary,noacl 0 0
+/lib /usr/lib ntfs override,bind,binary,noacl 0 0
+none /cygdrive cygdrive binary,noacl,posix=0,sparse,user 0 0
