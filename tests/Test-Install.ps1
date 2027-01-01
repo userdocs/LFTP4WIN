@@ -102,9 +102,11 @@ try {
   $outsideScript = Join-Path $tempRoot "lftp4win-outside-$runId.sh"
   $outsideRan = Join-Path $tempRoot "lftp4win-outside-$runId.txt"
   [IO.File]::WriteAllText($outsideScript, "echo `"`$0`" >> '$($outsideRan.Replace('\', '/'))'`n")
-  $outsideSet = @{ CYGWIN = 'winsymlinks:native'; HOME = $env:SystemRoot; BASH_ENV = $outsideScript; ENV = $outsideScript }
+  # Nothing may make this folder. It is this run's own, because a start with a wrong HOME writes and deletes there.
+  $outsideFolder = Join-Path $tempRoot "lftp4win-outside-$runId"
+  $outsideSet = @{ CYGWIN = 'winsymlinks:native'; HOME = "$outsideFolder\one\home"; BASH_ENV = $outsideScript; ENV = $outsideScript }
   foreach ($name in 'XDG_CACHE_HOME', 'XDG_CONFIG_DIRS', 'XDG_CONFIG_HOME', 'XDG_DATA_DIRS', 'XDG_DATA_HOME', 'XDG_RUNTIME_DIR', 'XDG_STATE_HOME', 'LFTP_HOME', 'CURL_HOME') {
-    $outsideSet[$name] = Join-Path $tempRoot "lftp4win-outside-$runId"
+    $outsideSet[$name] = $outsideFolder
   }
   function Invoke-WithOutside {
     param([scriptblock]$Script, [hashtable]$More = @{})
@@ -206,12 +208,13 @@ try {
   # Runs the probe the way $Line starts it, and checks the environment that it finds there. It is started from
   # system\tmp: a login shell that stays in the caller's folder deletes ../docs and ../README.md at a first start.
   $entryProbe = @'
-cd /tmp
+cd /etc
 rm -f entry-new entry-link entry-script
 echo x > entry-new; ln -s entry-new entry-link
 printf '#!/bin/bash\necho yes\n' > entry-script
 echo "probe-noacl=$(mount | grep -cE ' on (/|/usr/bin|/usr/lib) type [^ ]+ \(binary,noacl')"
 echo "probe-script=$(./entry-script)"
+echo "probe-private=$(umask 022; d=$(mktemp -d); stat -c %a "$d"; rmdir "$d")"
 echo "probe-cygwin=$CYGWIN"
 echo "probe-shell=$SHELL"
 echo "probe-path=$PATH"
@@ -228,7 +231,7 @@ echo "probe-left=$left"
     $run = Invoke-WithOutside { Invoke-Batch -Folder (Get-InstallPath 'system\tmp') -Log $log -Line "$Line < nul" -TimeoutSeconds 120 } -More @{ CHERE_INVOKING = '1' }
     $found = @{}
     foreach ($match in [regex]::Matches($run.Text, '(?m)^probe-(\w+)=(.*?)\r?$')) { $found[$match.Groups[1].Value] = $match.Groups[2].Value.Trim() }
-    $expected = [ordered]@{ noacl = '3'; script = 'yes'; cygwin = 'winsymlinks:sys'; shell = '/bin/bash'; path = '/usr/bin'; home = 'here'; left = '' }
+    $expected = [ordered]@{ noacl = '3'; script = 'yes'; private = '700'; cygwin = 'winsymlinks:sys'; shell = '/bin/bash'; path = '/usr/bin'; home = 'here'; left = '' }
     foreach ($name in $Want.Keys) { $expected[$name] = $Want[$name] }
     if (-not $found.Count) { ($run.Text -split '\r?\n') | Select-Object -Last 15 | ForEach-Object { Write-Host "       $_" } }
     foreach ($name in $expected.Keys) {
@@ -240,13 +243,13 @@ echo "probe-left=$left"
     }
     Test-That "${When}: runs no script that was set outside" { $found.Count -and -not (Test-Path -LiteralPath $outsideRan) }
     Test-That "${When}: a new file has no permissions of its own" {
-      -not @((Get-Acl -LiteralPath (Get-InstallPath 'system\tmp\entry-new')).Access | Where-Object { -not $_.IsInherited }).Count
+      -not @((Get-Acl -LiteralPath (Get-InstallPath 'system\etc\entry-new')).Access | Where-Object { -not $_.IsInherited }).Count
     }
     Test-That "${When}: a link is one that survives a copy" {
-      $link = (Get-Item -LiteralPath (Get-InstallPath 'system\tmp\entry-link') -Force).Attributes
+      $link = (Get-Item -LiteralPath (Get-InstallPath 'system\etc\entry-link') -Force).Attributes
       ($link -band [IO.FileAttributes]::System) -and -not ($link -band [IO.FileAttributes]::ReparsePoint)
     }
-    foreach ($name in 'new', 'link', 'script', 'probe.sh') { Remove-Item -LiteralPath (Get-InstallPath "system\tmp\entry-$name") -Force -ErrorAction SilentlyContinue }
+    foreach ($file in 'etc\entry-new', 'etc\entry-link', 'etc\entry-script', 'tmp\entry-probe.sh') { Remove-Item -LiteralPath (Get-InstallPath "system\$file") -Force -ErrorAction SilentlyContinue }
     Remove-Item -LiteralPath $log -ErrorAction SilentlyContinue
   }
 
@@ -319,8 +322,20 @@ echo "probe-left=$left"
   Test-That 'puts fstab right at each start, with the same lines: system\.core-cleanup' {
     [IO.File]::ReadAllText((Get-InstallPath 'system\.core-cleanup')).Contains([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'golden\fstab')).Trim())
   }
-  foreach ($file in 'LFTP4WIN-terminal.cmd', 'LFTP4WIN-updater.cmd', 'Double Click Me - WinSCP Startup.cmd') {
-    Test-That "writes no fstab and sets no group: $file" { [IO.File]::ReadAllText((Get-InstallPath $file)) -notmatch 'fstab|\bGROUP=|\bGRP=' }
+  Test-That 'the WinSCP launcher writes no fstab and sets no group' {
+    [IO.File]::ReadAllText((Get-InstallPath 'Double Click Me - WinSCP Startup.cmd')) -notmatch 'fstab|\bGROUP=|\bGRP='
+  }
+  Test-That 'the three launchers clear the same variables' {
+    $lists = foreach ($file in 'LFTP4WIN-terminal.cmd', 'LFTP4WIN-updater.cmd', 'Double Click Me - WinSCP Startup.cmd') {
+      [regex]::Match([IO.File]::ReadAllText((Get-InstallPath $file)), '(?m)^for %%v in \(XDG_[^\r\n]*').Value
+    }
+    $lists[0] -and @($lists).Count -eq 3 -and @($lists | Select-Object -Unique).Count -eq 1
+  }
+  # The scheduled sync is tested below with a copy of this.
+  Test-That 'the task in ConEmu.xml is as this test knows it' {
+    $task = 'set CHERE_INVOKING=1 &amp; set "HOME=%ConEmuDir%\..\..\..\home" &amp; set "PATH=%ConEmuDir%\..\..\bin" &amp; '
+    $line = @([IO.File]::ReadAllLines((Get-InstallPath 'system\applications\conemu\ConEmu.xml')) | Where-Object { $_.Contains("data='$task") })
+    $line.Count -eq 1 -and $line[0].Contains('"%ConEmuDir%\..\..\bin\bash.exe" -li''')
   }
   # HOME would hide the user's own .gitconfig from the git in VSCode.
   Test-That 'the VSCode launcher sets no HOME' {
@@ -437,20 +452,20 @@ echo "probe-left=$left"
     Write-Host ''
     Write-Host '== What is set outside does not steer it'
     # The launchers, with the probe in place of the window they open. It is no login shell, so it finds what they set and no more.
-    $window = @{
+    $window = [ordered]@{
       'LFTP4WIN-terminal.cmd'                = 'start "" "%LFTP4WIN_ROOT%\bin\mintty.exe" --nopin --title LFTP4WIN -e /bin/bash -li'
       'Double Click Me - WinSCP Startup.cmd' = 'start "" "%LFTP4WIN_ROOT%\applications\winscp\WinSCP.exe"'
     }
     $waiting = $null
     $up = Get-InstallPath 'system\tmp\entry-up'
     try {
+      # As the Task Scheduler does: nothing is set but where Windows is.
+      [IO.File]::WriteAllText((Get-InstallPath 'system\tmp\entry-bare.cmd'), "@for /f `"delims==`" %%a in ('set') do @if /i not `"%%a`"==`"SystemRoot`" if /i not `"%%a`"==`"ComSpec`" set `"%%a=`"`r`n@..\..\entry-probe.cmd`r`n")
       foreach ($file in $window.Keys) {
         Copy-Replaced -Source (Get-InstallPath $file) -Destination (Get-InstallPath 'entry-probe.cmd') -Old $window[$file] -New '"%LFTP4WIN_ROOT%\bin\bash.exe" /tmp/entry-probe.sh'
         Test-Entry -When $file -Line '..\..\entry-probe.cmd'
+        Test-Entry -When "$file, with nothing set" -Line '.\entry-bare.cmd'
       }
-      # As the Task Scheduler does: nothing is set but where Windows is.
-      [IO.File]::WriteAllText((Get-InstallPath 'system\tmp\entry-bare.cmd'), "@for /f `"delims==`" %%a in ('set') do @if /i not `"%%a`"==`"SystemRoot`" if /i not `"%%a`"==`"ComSpec`" set `"%%a=`"`r`n@..\..\entry-probe.cmd`r`n")
-      Test-Entry -When 'with nothing set' -Line '.\entry-bare.cmd'
       # As the task in ConEmu.xml does, which the scheduled sync uses. Nothing but that task sets anything for it.
       [IO.File]::WriteAllText((Get-InstallPath 'system\tmp\entry-sync.cmd'), "@set `"CHERE_INVOKING=1`"`r`n@set `"HOME=%~dp0..\..\home`"`r`n@set `"PATH=%~dp0..\bin`"`r`n@`"%~dp0..\bin\bash.exe`" -li /tmp/entry-probe.sh`r`n")
       Test-Entry -When 'the scheduled sync' -Line '.\entry-sync.cmd' -Want @{ path = $null; shell = $null }
@@ -460,6 +475,7 @@ echo "probe-left=$left"
       Copy-Replaced -Source (Get-InstallPath 'LFTP4WIN-terminal.cmd') -Destination (Get-InstallPath 'entry-wait.cmd') -Old $window['LFTP4WIN-terminal.cmd'] -New '"%LFTP4WIN_ROOT%\bin\bash.exe" /tmp/entry-wait.sh'
       $waiting = Start-Process -FilePath $env:ComSpec -ArgumentList '/d /c "..\..\entry-wait.cmd < nul > nul 2>&1"' -WorkingDirectory (Get-InstallPath 'system\tmp') -WindowStyle Hidden -PassThru
       for ($i = 0; $i -lt 300 -and -not (Test-Path -LiteralPath $up); $i++) { Start-Sleep -Milliseconds 200 }
+      # Of WinSCP, which is the launcher that entry-probe.cmd is still a copy of.
       Test-Entry -When 'a second start' -Line '..\..\entry-probe.cmd'
       Test-That 'a second start: the first one was still running' { (Test-Path -LiteralPath $up) -and -not $waiting.HasExited }
     } catch {
@@ -474,40 +490,20 @@ echo "probe-left=$left"
     }
     Test-MountTable -When 'after these starts'
 
-    # TRIAL for item 5, to be taken out again: a /tmp that keeps permissions of its own.
-    Write-Host ''
-    Write-Host '== Trial'
-    $fstab = Get-InstallPath 'system\etc\fstab'
-    $fstabText = [IO.File]::ReadAllText($fstab)
+    # What a user sets in ~/.bash_profile is theirs. Two WinSCP commands open a shell in a shell, which does not read that file again.
+    $profileFile = Get-InstallPath 'home\.bash_profile'
+    $profileBytes = [IO.File]::ReadAllBytes($profileFile)
+    $nested = Get-InstallPath 'system\tmp\entry-nested.sh'
     try {
-      [IO.File]::WriteAllText((Get-InstallPath 'system\etc\trial.sh'), @'
-mount | grep -v cygdrive
-ask() { "$@" > /dev/null 2> /tmp/err && echo "ok   : $*" || echo "FAILS: $* ($(head -n 1 /tmp/err))"; }
-for d in /tmp /etc ~; do
-  ask mkdir -m 700 $d/t-a; ask mkdir $d/t-b; ask chmod 700 $d/t-b; ask chmod 755 $d/t-b; ask chmod 700 $d/t-b/.
-  stat -c '%a %n' $d/t-a $d/t-b; echo x > $d/t-b/f; ask chmod 600 $d/t-b/f; ask chmod 444 $d/t-b/f; ask chmod 644 $d/t-b/f
-  mkdir -p /tmp/t-src/sub; echo x > /tmp/t-src/sub/f; tar -C /tmp -cf /tmp/t.tar t-src; mkdir $d/t-c; ask tar -xf /tmp/t.tar -C $d/t-c; ask tar --no-same-permissions -xf /tmp/t.tar -C $d/t-c
-  rm -rf $d/t-* 
-done
-(umask 022; d=$(mktemp -d); stat -c 'mktemp -d gives %a' $d; rmdir $d)
-timeout 100 ~/bin/apt-cyg install tree > /tmp/apt.log 2>&1; echo "apt-cyg exit $?"; tail -n 12 /tmp/apt.log; type tree && tree --version
-timeout 60 ~/bin/apt-cyg remove tree > /dev/null 2>&1; rm -rf /tmp/err /tmp/apt.log
-'@.Replace("`r`n", "`n"))
-      $plain = "none /cygdrive cygdrive binary,noacl,posix=0,sparse,user 0 0`n"
-      $env:CYGWIN = 'winsymlinks:sys'
-      Invoke-InstalledBash '-li', (Get-InstallPath 'system\portable-init.sh') | Out-Null
-      foreach ($case in ([ordered]@{ 'the old table' = $plain; 'the table now' = $fstabText; 'with a line for /tmp' = $fstabText + "/tmp /tmp ntfs override,bind,binary,acl 0 0`n" }).GetEnumerator()) {
-        Write-Host "-- $($case.Key)"
-        [IO.File]::WriteAllText($fstab, $case.Value)
-        Invoke-InstalledBash '-lc', 'PATH=$PATH:$(cygpath -S); source /etc/trial.sh' 2>&1 | ForEach-Object { Write-Host "       $_" }
-      }
-    } catch {
-      Write-Host "       TRIAL STOPPED: $($_.Exception.Message)"
+      [IO.File]::AppendAllText($profileFile, "`nexport LFTP_HOME=/mine XDG_CONFIG_HOME=/mine CYGWIN='winsymlinks:sys disable_pcon'`n")
+      [IO.File]::WriteAllText($nested, "exec bash -ic 'echo `"kept=`$LFTP_HOME `$XDG_CONFIG_HOME `$CYGWIN`"' 2> /dev/null`n")
+      $said = @(Invoke-InstalledBash '-lc', 'source /tmp/entry-nested.sh')
     } finally {
-      Remove-Item -LiteralPath Env:CYGWIN -ErrorAction SilentlyContinue
-      [IO.File]::WriteAllText($fstab, $fstabText)
-      Remove-Item -LiteralPath (Get-InstallPath 'system\etc\trial.sh') -ErrorAction SilentlyContinue
+      [IO.File]::WriteAllBytes($profileFile, $profileBytes)
+      Remove-Item -LiteralPath $nested -Force -ErrorAction SilentlyContinue
     }
+    $said | ForEach-Object { Write-Host "       $_" }
+    Test-That 'a shell in a shell keeps what the user set in ~/.bash_profile' { $said -ccontains 'kept=/mine /mine winsymlinks:sys disable_pcon' }
 
     Write-Host ''
     Write-Host '== Updater'
@@ -567,11 +563,11 @@ timeout 60 ~/bin/apt-cyg remove tree > /dev/null 2>&1; rm -rf /tmp/err /tmp/apt.
   foreach ($change in $outsideChanges) { Test-That "outside: $change" { $false } }
   if (-not $outsideChanges.Count) { Test-That 'outside: nothing changed' { $true } }
 
-  Test-That 'nothing was written where the variables set outside point' { -not (Test-Path -LiteralPath $outsideSet['LFTP_HOME']) }
+  Test-That 'nothing was written where the variables set outside point' { -not (Test-Path -LiteralPath $outsideFolder) }
   $failed = Complete-Checks
 
   if ($coreZip) { Remove-Item -LiteralPath $coreZip -Force -ErrorAction SilentlyContinue }
-  Remove-Item -LiteralPath $outsideScript, $outsideRan -Force -ErrorAction SilentlyContinue
+  Remove-Item -LiteralPath $outsideScript, $outsideRan, $outsideFolder -Recurse -Force -ErrorAction SilentlyContinue
 
   if ($failed) {
     Write-Host "Install kept for inspection: $InstallDir"
