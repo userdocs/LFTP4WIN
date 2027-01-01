@@ -13,10 +13,22 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`.
 
 ## Current state
 
-- **Item in hand:** none. Nothing starts until the owner says so.
+- **Item in hand:** item 5, one start-up file, started by the owner on 2027-01-01. Phase 4: proposals are being worked out. No code is written.
 - **Last completed:** item 4, the user inside Cygwin is the Windows account, on 2027-01-01. It is on `modernise` in both repositories and not on `master`.
 - **Models:** the owner said on 2026-12-31 that nothing runs on Fable. The session runs on Opus and writes the code, and subagents follow the routing table in `CLAUDE.md`.
-- **Next:** item 5, one start-up file, when the owner says so.
+- **Next:** the owner chooses an approach for item 5.
+
+## Item 5: what was found, and the direction
+
+- **The owner's words of 2027-01-01:** the installer's one job is a portable Cygwin with nothing system-wide, so the Cygwin environment has to be configured before the user ever runs it. The installer starts that, mostly through `portable-init.sh` and the files from the skeleton. The owner is open to improving it.
+- **Not answered, so unchanged for now:** whether `system/scripts/lftpsync.cmd`, in the WinSCP layer, may call a start-up file; and whether `help\start - vscode.cmd` should, which would set `HOME` again and hide the user's `.gitconfig`.
+- **Read in Cygwin's `mount.cc`, not tried yet:**
+  - A root line needs no path: `/ / ntfs override,bind,binary,noacl 0 0`. `bind` looks `/` up in the table so far, which has the folder of the DLL, and `override` lets it replace that entry. Such a file stays right after a move, and needs no care for spaces and accents. It departs from design 7.3, which writes the full path at every start. To be proven on GitHub first.
+  - The design's two lines leave `/usr/bin` and `/usr/lib` without `noacl`: Cygwin adds those two by itself, with no such flag. They need lines of their own.
+  - `fstab` is read by the first process, and the others share its table, so a second start does not see a changed file.
+- **Who touches `system/etc`:** `fstab` (shipped by the skeleton, written by the installer, rewritten by the terminal launcher and `Double Click Me`), `nsswitch.conf` (item 4), `bash.bashrc` (the skeleton's; it sets `PATH` itself in interactive shells), `setup/setup.rc` (`portable-init.sh`). An update unpacks the shipped `fstab` over the written one.
+- **What launchers set:** the terminal, the updater and `Double Click Me` set `PATH`, `HOME`, `GROUP`, `GRP` and `SHELL`. `lftpsync.cmd`, `automation/1` and `2` and the help files set nothing, and ConEmu's task sets `HOME` and `PATH`. None sets `CYGWIN`.
+- **What is read:** two WinSCP commands run `"${SHELL}"`, so it stays set. Nothing reads `GROUP` or `GRP`. `portable-init.sh` needs `LFTP4WIN_ROOT` and `CORE_UPDATE`.
 
 ## Item 4: what was found, and the proposals
 
