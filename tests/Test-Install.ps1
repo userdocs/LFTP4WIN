@@ -348,6 +348,50 @@ try {
     $lftpExit = $script:bashExit
     Test-That 'lftp runs from a login shell' { $lftpExit -eq 0 -and $lftpVersion -match 'LFTP' }
 
+    # TRIAL for item 5, to be taken out again: a mount table that names no folder.
+    Write-Host ''
+    Write-Host '== Trial'
+    try {
+      $trialTable = "/ / ntfs override,bind,binary,noacl 0 0`n/bin /usr/bin ntfs override,bind,binary,noacl 0 0`n/lib /usr/lib ntfs override,bind,binary,noacl 0 0`nnone /cygdrive cygdrive binary,noacl,posix=0,sparse,user 0 0`n"
+      $fstab = Get-InstallPath 'system\etc\fstab'
+      $fstabBytes = [IO.File]::ReadAllBytes($fstab)
+      [IO.File]::WriteAllText((Get-InstallPath 'system\tmp\trial.sh'), @'
+mount
+echo "root=$(cygpath -m /) bin=$(cygpath -m /usr/bin) lib=$(cygpath -m /usr/lib)"
+echo "back: $(cygpath -u "$(cygpath -w /bin)") $(cygpath -u "$(cygpath -w /)")"
+rm -rf /tmp/trial-new /tmp/trial-link /tmp/trial-run /usr/bin/trial-new
+echo x > /tmp/trial-new; echo x > /usr/bin/trial-new; ln -s trial-new /tmp/trial-link; cat /tmp/trial-link
+printf '#!/bin/bash\necho script runs\n' > /tmp/trial-run; /tmp/trial-run
+lftp --version | head -n 1; ssh -V; curl --version | head -n 1; perl -v 2>&1 | sed -n 2p
+eval "$(ssh-pageant -ra /tmp/trial-agent)"; ls -l /tmp/trial-agent; ssh-add -l; kill "$SSH_PAGEANT_PID"
+grep -l fstab /etc/postinstall/* /etc/postinstall/.* /etc/preremove/* 2> /dev/null
+for p in /proc/[0-9]*; do echo "running: $(cat $p/exename)"; done
+'@.Replace("`r`n", "`n"))
+      $env:CYGWIN = 'winsymlinks:sys'
+      foreach ($case in 'the table as it is today', 'the table with no folder in it', 'the same, with the folder renamed') {
+        Write-Host "-- $case"
+        if ($case -like '*no folder*') { [IO.File]::WriteAllText($fstab, $trialTable) }
+        $kept = $InstallDir
+        if ($case -like '*renamed*') { $InstallDir = "$kept 2 $([char]0xFC)"; Rename-Item -LiteralPath $kept -NewName (Split-Path $InstallDir -Leaf) }
+        try {
+          Invoke-InstalledBash '-l', '/tmp/trial.sh' 2>&1 | ForEach-Object { Write-Host "       $_" }
+          foreach ($file in 'system\tmp\trial-new', 'system\bin\trial-new', 'system\tmp\trial-link') {
+            $item = Get-Item -LiteralPath (Get-InstallPath $file) -Force
+            $own = @((Get-Acl -LiteralPath $item.FullName).Access | Where-Object { -not $_.IsInherited }).Count
+            Write-Host "       ${file}: $($item.Attributes), $own permissions of its own"
+          }
+        } finally {
+          if ($InstallDir -ne $kept) { Rename-Item -LiteralPath $InstallDir -NewName (Split-Path $kept -Leaf); $InstallDir = $kept }
+        }
+      }
+    } catch {
+      Write-Host "       TRIAL STOPPED: $($_.Exception.Message)"
+    } finally {
+      Remove-Item -LiteralPath Env:CYGWIN -ErrorAction SilentlyContinue
+      [IO.File]::WriteAllBytes($fstab, $fstabBytes)
+      foreach ($file in 'tmp\trial.sh', 'tmp\trial-new', 'tmp\trial-link', 'tmp\trial-run', 'bin\trial-new') { Remove-Item -LiteralPath (Get-InstallPath "system\$file") -Force -ErrorAction SilentlyContinue }
+    }
+
     Write-Host ''
     Write-Host '== Updater'
     # Update Cygwin, without its package manager, and the skeleton. The skeleton is
