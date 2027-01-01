@@ -80,7 +80,7 @@ The owner set this on 2026-12-30. The work is the installer, how it unpacks the 
   - **Repositories:** both.
   - **Done when:** `install` and `compat` pass, with checks that there is no `passwd` or `group` file, that the user inside is the Windows account, and that an older install keeps its home.
   - **Earlier proposal:** plan task 3.
-  - **Known traps:** measured on 2026-12-28: with `db_home: env` and `HOME` not set, home becomes the Windows profile. Since the path itself is written, only what runs `portable-init.sh` must set `HOME`, because that value is what gets written. `db_home: /home` gives the wrong folder on an older install's mount table. Found on 2027-01-01: `db_home: env` gives the wrong home when the path has an accent, so the path itself is written at every start. The ledger has the details.
+  - **Known traps:** measured on 2026-12-28: with `db_home: env` and `HOME` not set, home becomes the Windows profile. Since the path itself is written, only what runs `portable-init.sh` must set `HOME`, because that value is what gets written. `db_home: /home` gives the wrong folder on an older install's mount table. Found on 2027-01-01: `db_home: env` gives the wrong home when the path has an accent, so the path itself is written at every start. `docs/dev/archive/milestone-1.md` has the details.
   - **The WinSCP layer:** the user name changes, so phase 2 finds every place the layer reads it or the home folder. A search on 2026-12-30 found such reads in `winscp_lftpsync_setup.WinSCPextension.sh` and `system/scripts/functions.sh`; they were not read through.
 
 - [x] **5. The environment of an install**
@@ -165,6 +165,7 @@ Found while reading the code on 2026-12-28. None is an item yet. Fold one into t
 - The updater downloads a new `LFTP4WIN-installer.cmd` but never runs it, so the three generated files stay as they were at install time. Item 10 covers it.
 - The package list is in two places and differs: the skeleton's `system/.core-update-requirements` has `gnupg2`, `unzip`, `libjansson-devel`, `libjansson4` and `libiconv`, which the installer's `CYGWIN_PACKAGES` lacks. Item 11 covers it.
 - The start-up block (the environment, `portable-init.sh`, `kageant`) is written by the installer and repeated in the skeleton's `Double Click Me - WinSCP Startup.cmd`. The install test compares the list of variables in them. Item 10 covers the rest.
+- Other users of the PC who can read the install folder can read the socket of `ssh-pageant` in `system\tmp` while a shell is open. Shown on 2027-01-01, also with the mount table from before item 5. `README.md` tells users to choose a private folder; nothing closes it.
 - An install from before item 1 has its folder in the registry. Cygwin's setup, started by hand without `--root`, finds the folder there, reads its `fstab` and should then offer `\` (found by reading, 2027-01-01). Nothing of ours starts it that way. The helpers of item 7 remove the value.
 - `apt-cyg` does not work in a fresh install: `libiconv` is not in `CYGWIN_PACKAGES`. An update of Cygwin adds it, and `README.md` says so. Item 11 covers it.
 - `system/.core-update-excludes` names every path under `LFTP4WIN-CORE-master/`, so it only fits the `master` zip.

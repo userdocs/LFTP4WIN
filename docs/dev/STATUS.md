@@ -10,9 +10,9 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`. The rules are 
 
 ## Current state
 
-- **Item in hand:** item 8, documentation and closing the milestone. Phase 5: the owner chose "small, fewer copies" on 2027-01-01.
+- **Item in hand:** item 8, documentation and closing the milestone. Built as the owner chose on 2027-01-01, "small, fewer copies". Phase 6: the findings are with the owner.
 - **Last completed:** item 7, on 2027-01-01.
-- **Next:** the review of both branches whole (phase 6), then the owner's check by hand.
+- **Next:** the owner decides about the findings, then the check by hand.
 
 ## Item 8: what was found, and the direction
 
@@ -34,18 +34,29 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`. The rules are 
   - Smallest: each wrong line is corrected where it stands, and the copies stay, with a rule to change them together. No test for documents.
   - Each fact once: the help and task scheduler pages of the site include the readme files from `master`, and the README loses its copy of the settings. A test looks up every file name that a document names. The includes cannot be seen working before `master` has them. The test would have caught about a third of the mistakes and needs a list of exceptions.
   - **Recommended:** the smallest, with two copies taken out where that is safe: `downloads/readme.md` becomes two lines that point to the help, and the README points to the comments in the installer in place of repeating the settings.
+- **Phase 6, findings of 2027-01-01, both branches read whole. Each was checked in the code. The owner has not decided yet.** Older than the milestone, and so also in `master` now, are 1, 2, 4 to 7 and most of 8.
+  1. **A start can delete files outside the install.** `.core-cleanup` runs `rm -rf` on `../docs`, `../README.md`, `../LICENSE.txt` and `../.gitattributes`, from the current folder. With a `cd` in the user's `~/.bashrc`, or `CHERE_INVOKING` set in Windows and an old launcher, that is a folder of the user. Name the install folder in full instead.
+  2. An update of the skeleton deletes `.gitattributes`, `LICENSE.txt` and `README.md` in `home` (or where a `cd` went), also when the download failed: `portable-init.sh`, its `rm -f` line.
+  3. A new install with `INSTALL_LFTP4WIN_CORE=no` over one that has the skeleton writes a `portable-init.sh` that no longer runs `.core-cleanup`: no update, no reset of permissions, nothing put right after a move.
+  4. Without the skeleton the updater still offers to update it, replaces the installer and its settings, and reports success.
+  5. Documents say that `0` for the two sync settings means `lftp.conf`. It means one file at a time, not split.
+  6. An update replaces `shortcuts.xml`, `contextMenu.xml` and `toolbarIcons.xml` of Notepad++, which the user may have changed.
+  7. `.gitignore` of the skeleton ships to users.
+  8. Small: the updater says "not signed" when the check could not run; two comments in the installer's settings (the package cache, `procps-ng`); a table of failures in the summary of the passing `lock` job; no word when a start moves the task, which a copy started first can take over; a stale pointer in the backlog.
 
 ## For milestone 2
 
 - **Installs in use never get a new updater or launcher.** They run `system/.core-cleanup` at each start, and the newest `portable-init.sh` only after a new install. So what has to reach them goes into the skeleton.
 - **Order for `master`:** the installer up to item 2, then the skeleton, then the rest of the installer. The installer's tests fail on `master` until the skeleton's part is there. Not tried: the installer that is on `master` today with the new skeleton.
+- An update obeys the exclude list that is on disk before it, so a new line in it counts from the second update on.
 - **Windows PowerShell 5.1** is an optional feature in the next Windows and gone in a later one (Microsoft, 2026-11-17). The installer takes `pwsh` when it is missing.
 - **Traps in the tests:** a `$name` inside the block given to `Test-That` is the name of the check. `-Path`, `Start-Process -WorkingDirectory` and `Set-Acl` take `[x]` for a wildcard or miss a key: use `-LiteralPath` or .NET. `portable-init.sh` and the updater of an old install report success whatever happened, so check what is there.
 - **Never tried:** a real standard user or a second signed-in user, real windows of WinSCP, ConEmu, Notepad++ and VSCode, FAT32 and exFAT, and a task with a saved password.
 
 ## Latest verification
 
-@@VERIFY@@
+- 2027-01-01, item 8 before its findings are fixed, on GitHub: the first time that every gate passes there. Here (`376eb63`): `install` (260 of 260), `compat` (90 of 90), `features` (124 of 124), `download` (34 of 34 in each PowerShell), `outside`, `lock` and `actions`. Skeleton (`e420282`): `install` and `compat` with the same counts, `zip` and `actions`. The check for `automation/6` and the zip check were seen to fail first. `actions/checkout` v7.0.1 is the newest, looked up that day, and `zizmor` 1.34.0 finds nothing in either workflow.
+- The earlier ones are in `docs/dev/archive/milestone-1.md`.
 
 ## Completed milestones
 

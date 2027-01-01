@@ -7,7 +7,7 @@ One file, `LFTP4WIN-installer.cmd`, batch at its top and PowerShell below, that 
 - **Workflow:** the `feature-dev` plugin, one backlog item at a time (section 4). **Nothing starts until the owner says so.**
 - **Backlog:** `docs/dev/BACKLOG.md`
 - **Handoff ledger:** `docs/dev/STATUS.md`
-- **Archive:** `docs/dev/archive/superpowers/` holds the earlier workflow's design and plan. The design says why milestone 1 was made. Items 4 to 7 changed its sections 6.1, 6.4, 7.2, 7.3 and 7.8: `docs/dev/archive/milestone-1.md` says how, and holds. The plan is not followed.
+- **Archive:** `docs/dev/archive/superpowers/` holds the earlier workflow's design and plan. The design says why milestone 1 was made. Items 4 to 7 changed its sections 2, 6.1, 6.4, 7.2, 7.3 and 7.8: `docs/dev/archive/milestone-1.md` says how, and holds. The plan is not followed.
 - **Workflow skill:** `.agents/skills/lftp4win-dev-workflow/SKILL.md` (Claude reaches it through `.claude/skills/lftp4win-dev-workflow/SKILL.md`)
 
 ## 2. Non-negotiable rules
