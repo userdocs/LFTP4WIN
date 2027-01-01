@@ -12,6 +12,7 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`. The rules are 
 
 - **Item in hand:** none. Milestone 1 is finished in both repositories.
 - **Last completed:** item 8, on 2027-01-01.
+- **`master` waits for the owner's own test, on their PC.** They said so on 2027-01-01. They install from `modernise` with `LFTP4WIN_CORE_URL` set to `https://github.com/userdocs/LFTP4WIN-CORE/archive/modernise.zip`. Updating the core files of that install would fetch the old skeleton from `master`, so that waits for the push.
 - **Next, all the owner's:** the check by hand and the push to `master`, both in the backlog under "The owner's steps". A start with the skeleton that is on `master` today can delete files outside the install (item 8, finding 1, in the archive), and installs in use get the fix at their next update of the skeleton. Then milestone 2, which is only an outline.
 
 ## For milestone 2
