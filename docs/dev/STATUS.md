@@ -13,15 +13,16 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`.
 
 ## Current state
 
-- **Item in hand:** item 6, permissions and moving the folder, started by the owner on 2027-01-01. Phase 3: one question is open. No code is written.
+- **Item in hand:** item 6, permissions and moving the folder, started by the owner on 2027-01-01. Phase 4: proposals are being worked out. No code is written.
 - **Last completed:** item 5, the environment of an install, on 2027-01-01. It is on `modernise` in both repositories and not on `master`.
 - **Models:** the owner said on 2026-12-31 that nothing runs on Fable. The session runs on Opus and writes the code, and subagents follow the routing table in `CLAUDE.md`.
-- **Next:** the owner's answer on `winscp_lftpsync_setup.WinSCPextension.sh`, then the proposals of phase 4.
+- **Next:** the owner chooses an approach for item 6.
 
 ## Item 6: what was found, and the direction
 
 - **The owner's words of 2027-01-01, asked about the paths that go stale after a move:** "all these paths should be relative to the location of the folder?" So every path to something in the install is relative to it where that is possible.
-- **Open:** whether `winscp_lftpsync_setup.WinSCPextension.sh`, in the WinSCP layer, may be changed to store a download folder inside the install as a relative path. Until there is a yes, it is not touched.
+- **Agreed by the owner on 2027-01-01, by name:** `system/applications/winscp/winscp_lftpsync_setup.WinSCPextension.sh` is changed to store a download folder inside the install as a relative path. No other file of the WinSCP layer is changed.
+- **Told to the owner, who has not objected:** after a move the user runs "lftpsync setup" again for the task, and `README.md` says so; the recycle bin helper is removed.
 - **Found by reading on 2027-01-01, nothing run:**
   - Cygwin's setup gives every file it writes permissions of its own, with inheritance off (`win32.cc`, `SE_DACL_PROTECTED`). No option stops it, and with `--root` it does not read `fstab`. So a reset has to follow it.
   - After the installer's setup, what runs is on `noacl`. So the installer can reset before the first start, with no marker. The updater runs setup again. Installs in use are reached by `system/.core-cleanup` only, which runs at every start and so needs a marker. Whether setup always writes `installed.db` anew is not known.
