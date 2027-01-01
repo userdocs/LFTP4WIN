@@ -22,7 +22,8 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`.
 
 - **The owner's words of 2027-01-01, asked about the paths that go stale after a move:** "all these paths should be relative to the location of the folder?" So every path to something in the install is relative to it where that is possible.
 - **Agreed by the owner on 2027-01-01, by name:** `system/applications/winscp/winscp_lftpsync_setup.WinSCPextension.sh` is changed to store a download folder inside the install as a relative path. No other file of the WinSCP layer is changed.
-- **Told to the owner, who has not objected:** after a move the user runs "lftpsync setup" again for the task, and `README.md` says so; the recycle bin helper is removed.
+- **The owner's words of 2027-01-01, on the sync:** "how can we make sure if a folder was move the sync is fixed automatically". So the first start from a launcher after a move puts the `lftpsync` task and a saved download folder right, and only when the task is this install's own. The proposals say how. It changes design 2, whose point 1 has starts leave scheduled tasks alone.
+- **Told to the owner, who has not objected:** the recycle bin helper is removed.
 - **Found by reading on 2027-01-01, nothing run:**
   - Cygwin's setup gives every file it writes permissions of its own, with inheritance off (`win32.cc`, `SE_DACL_PROTECTED`). No option stops it, and with `--root` it does not read `fstab`. So a reset has to follow it.
   - After the installer's setup, what runs is on `noacl`. So the installer can reset before the first start, with no marker. The updater runs setup again. Installs in use are reached by `system/.core-cleanup` only, which runs at every start and so needs a marker. Whether setup always writes `installed.db` anew is not known.
