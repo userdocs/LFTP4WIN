@@ -125,14 +125,13 @@ try {
   # Returns what bash wrote to standard output and sets $script:bashExit.
   function Invoke-InstalledBash {
     param([string[]]$BashArgs)
-    $names = 'LFTP4WIN_BASE', 'LFTP4WIN_ROOT', 'PATH', 'USERNAME', 'HOME', 'GROUP', 'GRP', 'SHELL', 'CHERE_INVOKING'
+    $names = 'LFTP4WIN_BASE', 'LFTP4WIN_ROOT', 'PATH', 'HOME', 'GROUP', 'GRP', 'SHELL', 'CHERE_INVOKING'
     $saved = @{}
     foreach ($name in $names) { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
     try {
       $env:LFTP4WIN_BASE = "$InstallDir\"
       $env:LFTP4WIN_ROOT = "$InstallDir\system"
       $env:PATH = "$InstallDir\system\bin"
-      $env:USERNAME = 'LFTP4WIN'
       $env:HOME = "$InstallDir\home"
       $env:GROUP = 'None'
       $env:GRP = $null
@@ -149,6 +148,19 @@ try {
         else { Set-Item -LiteralPath "Env:$name" -Value $saved[$name] }
       }
     }
+  }
+
+  # The user inside is the Windows account, and its home is the one here. ssh
+  # asks for the home of the account and not for HOME.
+  function Test-Account {
+    param([string]$When)
+    Test-That "${When}: no passwd and no group file" {
+      -not (Test-Path -LiteralPath (Get-InstallPath 'system\etc\passwd')) -and -not (Test-Path -LiteralPath (Get-InstallPath 'system\etc\group'))
+    }
+    $said = @(Invoke-InstalledBash '-lc', 'echo user=$(id -un); echo home=$(getent passwd $(id -u) | cut -d: -f6 | cygpath -w -f -)')
+    $said | ForEach-Object { Write-Host "       $_" }
+    Test-That "${When}: the user inside is the Windows account" { $said -contains "user=$([Environment]::UserName)" }
+    Test-That "${When}: the account's home is the folder's home" { $said -contains "home=$(Get-OutsideRealPath -Path $InstallDir)\home" }
   }
 
   Write-Host ''
@@ -174,10 +186,6 @@ try {
   Test-That 'fstab mounts /cygdrive' {
     (Get-Content -LiteralPath (Get-InstallPath 'system\etc\fstab') -Raw) -match 'none /cygdrive cygdrive'
   }
-  Test-That 'passwd maps the user to LFTP4WIN' {
-    (Get-Content -LiteralPath (Get-InstallPath 'system\etc\passwd') -TotalCount 1) -like 'LFTP4WIN:*'
-  }
-  Test-That 'group file is not empty' { (Get-Item -LiteralPath (Get-InstallPath 'system\etc\group')).Length -gt 0 }
 
   Write-Host ''
   Write-Host '== Files the installer generates'
@@ -185,6 +193,10 @@ try {
     Test-That "as in tests/golden: $file" {
       (Get-FileHash -LiteralPath (Get-InstallPath $file)).Hash -eq (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot "golden\$(Split-Path $file -Leaf)")).Hash
     }
+  }
+  # The installer's own copy is checked in Test-Features.ps1. This is the skeleton's, unpacked over it.
+  Test-That 'the nsswitch.conf of the skeleton is the one the installer writes' {
+    (Get-FileHash -LiteralPath (Get-InstallPath 'system\etc\nsswitch.conf')).Hash -eq (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'golden\nsswitch.conf')).Hash
   }
   Test-That 'the updater keeps Cygwin setup out of the registry' {
     (Get-Content -LiteralPath (Get-InstallPath 'LFTP4WIN-updater.cmd') -Raw) -match '--no-write-registry \^'
@@ -243,9 +255,22 @@ try {
     Invoke-InstalledBash '-li', (Get-InstallPath 'system\portable-init.sh') | Out-Host
     $initExit = $script:bashExit
     Test-That 'portable-init.sh exits 0' { $initExit -eq 0 }
-    Test-That 'passwd still maps the user to LFTP4WIN' {
-      (Get-Content -LiteralPath (Get-InstallPath 'system\etc\passwd') -TotalCount 1) -like 'LFTP4WIN:*'
+    Test-Account -When 'first start'
+
+    # Its terminal is the bash of the install, and nothing else sets HOME for it.
+    $vscode = Get-InstallPath 'help\vscode-probe.cmd'
+    $vscodeLog = Join-Path $tempRoot "lftp4win-vscode-$runId.log"
+    $savedHome = $env:HOME
+    try {
+      Remove-Item -LiteralPath Env:HOME -ErrorAction SilentlyContinue
+      Copy-Replaced -Source (Get-InstallPath 'help\start - vscode.cmd') -Destination $vscode -Old 'start ..\system\applications\VSCode\code.exe ..\' -New '..\system\bin\bash.exe -lc "echo home=$(getent passwd $(id -u) | cut -d: -f6 | cygpath -w -f -)"'
+      $said = (Invoke-Batch -Folder (Get-InstallPath 'help') -Log $vscodeLog -Line '.\vscode-probe.cmd < nul' -TimeoutSeconds 60).Text
+    } finally {
+      if ($savedHome) { $env:HOME = $savedHome }
+      Remove-Item -LiteralPath $vscode, $vscodeLog -ErrorAction SilentlyContinue
     }
+    Test-That 'the terminal of VSCode has the home here' { ($said -split '\r?\n') -contains "home=$(Get-OutsideRealPath -Path $InstallDir)\home" }
+
     $aptCyg = Get-InstallPath 'home\bin\apt-cyg'
     $aptCygHash = '28e99c11f6e50390d3e0d3b774c46b80d586b61695b9ec08e0edd957de7ea0f6'
     Test-That 'apt-cyg in ~/bin is the version that was looked at' { (Get-FileHash -LiteralPath $aptCyg).Hash -eq $aptCygHash }
@@ -310,6 +335,7 @@ try {
     Test-That 'the updater unpacked the skeleton' { Test-Path -LiteralPath $fromCore }
     $lftpVersion = (Invoke-InstalledBash '-lc', 'lftp --version') -join "`n"
     Test-That 'lftp runs after the update' { $lftpVersion -match 'LFTP' }
+    Test-Account -When 'after the update'
     if ($update.Exit -ne 0) { ($update.Text -split '\r?\n') | Select-Object -Last 25 | ForEach-Object { Write-Host "       $_" } }
     Remove-Item -LiteralPath $answers, $updateLog -ErrorAction SilentlyContinue
     # The updater also fetches the installer from GitHub.

@@ -3,6 +3,7 @@
 This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`.
 
 - **Nothing starts until the owner says so.** The owner said this on 2026-12-29. It covers starting a backlog item, and going from one phase of an item to the next where that phase waits for the owner.
+- **Nothing is run on the owner's PC: use GitHub Actions.** The owner said this on 2026-12-31: no Cygwin installs there, and no windows that pop up. So no test, no gate of `verify.ps1` and no probe that starts a program is run there; an agent only reads and edits files and uses Git. The tests run in `.github/workflows/test-install.yml`, once the owner allows the push. This stands in place of "run the gates before each commit" in both `AGENTS.md` files and in `CLAUDE.md`.
 - **Workflow:** the `feature-dev` plugin, one backlog item at a time. The owner chose it on 2026-12-29 in place of the superpowers workflow, which is archived in `docs/dev/archive/superpowers/`.
 - **Backlog:** `docs/dev/BACKLOG.md`: twelve items in two milestones. Items 1 to 3 are done. The owner asked on 2026-12-30 for the installer to be brought in line with current PowerShell, unattended as now, with no feature lost except obsolete ones such as 32-bit, and with security first: that is item 3, and the items after it moved up by one. Taking ConEmu out is not one of them: the owner asked for it on 2026-12-29 and set it aside on 2026-12-30, to handle later. What was found about it is kept under "Set aside by the owner" in the backlog, and no agent starts it.
 - **Scope, set by the owner on 2026-12-30:** the installer, how it unpacks the skeleton, and the Cygwin environment an install ends with. The WinSCP custom commands and the scripts they run are not changed and must keep working. The rule is in both `AGENTS.md` files and at the top of the backlog.
@@ -12,10 +13,24 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`.
 
 ## Current state
 
-- **Item in hand:** none.
+- **Item in hand:** item 4, the user inside Cygwin is the Windows account. The owner said "continue" on 2026-12-31. Phase 4 is done: the owner chose the smallest change. No code is written.
 - **Last completed:** item 3, the installer in current PowerShell, on 2026-12-31. The owner had every finding of its review fixed.
 - **Models:** the owner said on 2026-12-31 that nothing runs on Fable. The session runs on Opus and writes the code, and subagents follow the routing table in `CLAUDE.md`.
-- **Next:** item 4, the user inside Cygwin is the Windows account. It waits for the owner's word.
+- **Next:** the owner says when to begin phase 5 of item 4, and allows the push that the tests need.
+
+## Item 4: what was found, and the proposals
+
+- **Phase 3:** nothing to ask. The design settles it.
+- **Found by reading, on 2026-12-31:**
+  - Nothing in the skeleton's scripts reads the Windows user name, the group, `USERNAME`, `GROUP` or `GRP`. The WinSCP commands always name the server's user themselves.
+  - Without a skeleton, or with one that lacks `nsswitch.conf`, Cygwin's own default gives an account home under `system\home`, and `ssh` uses that one. So the installer has to write the file too.
+  - `help\start - vscode.cmd` sets no `HOME`. The `passwd` file makes up for that today, so it has to set it.
+  - `WinSCP.exe` started by itself, not through `Double Click Me`, has no `HOME` either. The commands that call a bare `bash` need the launcher's `PATH`, so they should already fail there. The others, such as the quick terminal, would get the Windows profile as home. Not tried.
+- **Tried:** Windows Terminal 1.25 passes the launcher's `HOME` on to a new tab, also in a window that was opened without it. So the `wt` choice in the WinSCP commands is safe.
+- **Chosen by the owner on 2026-12-31: the smallest change.** Old `passwd` and `group` files stay, unread, and a check keeps the two copies of `nsswitch.conf` equal. `WinSCP.exe` started by itself is not covered. The tests are pushed first and seen to fail on GitHub, then the change.
+- **Both proposals:** the installer writes the same `nsswitch.conf` as the skeleton, after Cygwin's setup and before the first Cygwin program it starts, and gives setup the folder's `HOME`. The launchers lose their `USERNAME` line. `SHELL`, `GROUP` and `GRP` stay for item 5.
+  - Smallest: old `passwd` and `group` files stay where they are, unread.
+  - Most robust: a reinstall deletes them, and the older-install test also runs the new installer over the old install.
 
 ## Item 3: decisions, and what it left for later items
 

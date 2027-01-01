@@ -1,13 +1,6 @@
 #!/usr/bin/env bash
 #
-## Map Current Windows User to root user
-#
 unset HISTFILE
-#
-USER_SID="$(mkpasswd -c | cut -d':' -f 5)"
-echo "Mapping Windows user '$USER_SID' to cygwin '$USERNAME' in /etc/passwd"
-mkgroup -c > /etc/group
-echo "$USERNAME:*:1001:$(mkpasswd -c | cut -d':' -f 4):$(mkpasswd -c | cut -d':' -f 5):$HOME:/bin/bash" > /etc/passwd
 #
 ## Create required directories
 #

@@ -77,6 +77,7 @@ static class StandIn {
       if (!File.Exists(zip)) held = "no zip";
       else try { using (File.Open(zip, FileMode.Open, FileAccess.Write, FileShare.ReadWrite)) held = "no"; } catch (IOException) { }
       File.AppendAllText(log, "held\t" + held + "\n");
+      File.AppendAllText(log, "home\t" + Environment.GetEnvironmentVariable("HOME") + "\n");
       string root = After(args, "--root");
       string bin = Path.Combine(root, "bin");
       Directory.CreateDirectory(bin);
@@ -84,6 +85,8 @@ static class StandIn {
       foreach (string tool in new[] { "bash", "curl", "mkgroup", "mkpasswd", "cygpath", "ln", "touch", "sed", "cut" })
         File.Copy(self, Path.Combine(bin, tool + ".exe"), true);
       File.Copy(Path.Combine(Environment.SystemDirectory, "tar.exe"), Path.Combine(bin, "bsdtar.exe"), true);
+      // Cygwin comes with one of its own.
+      File.WriteAllText(Path.Combine(root, "etc", "nsswitch.conf"), "# Cygwin's own\n");
       foreach (string left in new[] { "Cygwin.bat", "Cygwin.ico", "Cygwin-Terminal.ico" })
         File.WriteAllText(Path.Combine(root, left), "x");
       string cache = After(args, "--local-package-dir");
@@ -117,6 +120,11 @@ static class StandIn {
         string at = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(self), "..", "..", "home"));
         output.WriteLine(Environment.GetEnvironmentVariable("USERNAME") + ":*:1001:197121:U-PC\\winuser,S-1-5-21-1-2-3-1001:/cygdrive/"
           + char.ToLowerInvariant(at[0]) + at.Substring(2).Replace('\\', '/') + ":/bin/bash");
+        return 0;
+      case "ln":
+        // The first Cygwin program after the setup. Cygwin reads the file when a program starts.
+        string accounts = Path.Combine(Path.GetDirectoryName(self), "..", "etc", "nsswitch.conf");
+        File.AppendAllText(log, "accounts\t" + (File.ReadAllText(accounts).Contains("db_home: env") ? "yes" : "no") + "\n");
         return 0;
       case "touch":
         File.WriteAllText(args.Last(), "");
@@ -256,7 +264,7 @@ function Start-Case {
   Remove-Item -LiteralPath $log -ErrorAction SilentlyContinue
   $set = @{
     LFTP4WIN_UNATTENDED = '1'; LFTP4WIN_CORE_URL = $CoreUrl; STANDIN = $standIn; STANDIN_LOG = $log; STANDIN_EXIT = $null; STANDIN_OFFLINE = $null
-    NoDefaultCurrentDirectoryInExePath = $null; LFTP4WIN_DEBUG = $null
+    NoDefaultCurrentDirectoryInExePath = $null; LFTP4WIN_DEBUG = $null; HOME = "$work\another home"
     PATH = "$tools;$env:SystemRoot\System32;$env:SystemRoot"
   }
   foreach ($name in $Environment.Keys) { $set[$name] = $Environment[$name] }
@@ -298,13 +306,12 @@ function Get-SetupValue {
 }
 
 function Test-Golden {
-  param([string]$When, [string]$Dir, [string]$Folder = $golden, [string]$UserName = 'LFTP4WIN')
-  foreach ($file in 'LFTP4WIN-updater.cmd', 'LFTP4WIN-terminal.cmd', 'system\portable-init.sh') {
+  param([string]$When, [string]$Dir, [string]$Folder = $golden)
+  foreach ($file in 'LFTP4WIN-updater.cmd', 'LFTP4WIN-terminal.cmd', 'system\portable-init.sh', 'system\etc\nsswitch.conf') {
     $from = Join-Path $Folder (Split-Path $file -Leaf)
     if (-not (Test-Path -LiteralPath $from)) { $from = Join-Path $golden (Split-Path $file -Leaf) }
     Test-That "${When}: generates $file as it should be" {
-      $want = $latin1.GetString([IO.File]::ReadAllBytes($from)) -creplace '(?m)^(set "?USERNAME=)LFTP4WIN', "`${1}$UserName"
-      $latin1.GetString([IO.File]::ReadAllBytes("$Dir\$file")) -ceq $want
+      $latin1.GetString([IO.File]::ReadAllBytes("$Dir\$file")) -ceq $latin1.GetString([IO.File]::ReadAllBytes($from))
     }
   }
 }
@@ -333,11 +340,9 @@ try {
     (Get-SetupValue $run '--packages') -ceq 'wget,ca-certificates,gnupg,bsdtar,bash-completion,curl,lftp,ssh-pageant,openssh,openssl,sshpass,procps-ng'
   }
   Test-That 'default: fstab mounts /cygdrive' { (Get-Content -LiteralPath "$dir\system\etc\fstab") -contains 'none /cygdrive cygdrive binary,noacl,posix=0,sparse,user 0 0' }
-  Test-That 'default: passwd has one line, for LFTP4WIN and the home here' {
-    $at = "/cygdrive/$($dir.Substring(0, 1).ToLowerInvariant())$($dir.Substring(2).Replace('\', '/'))/home"
-    (Get-Content -LiteralPath "$dir\system\etc\passwd" -Raw).TrimEnd() -ceq "LFTP4WIN:*:1001:197121:U-PC\winuser,S-1-5-21-1-2-3-1001:${at}:/bin/bash"
-  }
-  Test-That 'default: group is what Cygwin says' { (Get-Content -LiteralPath "$dir\system\etc\group" -Raw).TrimEnd() -ceq 'None:S-1-5-21-1-2-3-513:197121:' }
+  Test-That 'default: writes no passwd and no group' { -not (Test-Path -LiteralPath "$dir\system\etc\passwd") -and -not (Test-Path -LiteralPath "$dir\system\etc\group") }
+  Test-That 'default: says where the user comes from before a Cygwin program runs' { $run.Calls -ccontains "accounts`tyes" }
+  Test-That 'default: Cygwin setup gets the home here, not another one' { $run.Calls -ccontains "home`t$dir\home" }
   Test-That 'default: links the terminfo folder' { ($run.Calls -replace "'") -ccontains "ln`t-fsn`t../usr/share/terminfo`t/lib/terminfo" }
   Test-That 'default: unpacks the skeleton' { (Get-Content -LiteralPath "$dir\system\etc\lftp.conf") -eq 'from the skeleton' -and (Test-Path -LiteralPath "$dir\home\.bashrc") }
   Test-That 'default: marks the skeleton as installed' { Test-Path -LiteralPath "$dir\system\.core-installed" }
@@ -351,8 +356,13 @@ try {
   Write-Host '== A second install over the first'
   Set-Content -LiteralPath "$dir\system\etc\lftp.conf" -Value 'changed by the user'
   Set-Content -LiteralPath "$dir\home\my own file.txt" -Value 'mine'
-  $run = Invoke-Case -Dir $dir -CoreUrl $skeleton
+  # An install from before nsswitch.conf has this one, which Cygwin no longer reads.
+  Set-Content -LiteralPath "$dir\system\etc\passwd" -Value 'from before'
+  $withAccounts = New-Skeleton -Name 'accounts' -More @{ 'LFTP4WIN-CORE-master/system/etc/nsswitch.conf' = 'from the skeleton' }
+  $run = Invoke-Case -Dir $dir -CoreUrl $withAccounts
   Test-That 'again: ends with exit code 0' { $run.Exit -eq 0 }
+  Test-That 'again: the nsswitch.conf of the skeleton is the one that counts' { (Get-Content -LiteralPath "$dir\system\etc\nsswitch.conf") -eq 'from the skeleton' }
+  Test-That 'again: leaves an old passwd alone' { (Get-Content -LiteralPath "$dir\system\etc\passwd") -eq 'from before' }
   Test-That 'again: puts the skeleton back as it came' { (Get-Content -LiteralPath "$dir\system\etc\lftp.conf") -eq 'from the skeleton' }
   Test-That 'again: leaves what is not in the skeleton' { (Get-Content -LiteralPath "$dir\home\my own file.txt") -eq 'mine' }
 
@@ -360,18 +370,17 @@ try {
   Write-Host ''
   Write-Host '== Settings changed at the top of the file'
   $dir = New-Case -Folder 'settings' -Setting @{
-    LFTP4WIN_USERNAME = 'seedbox'; CYGWIN_PACKET_MANAGER = 'yes'; CYGWIN_PACKAGES = 'curl,lftp,nano'; INSTALL_LFTP4WIN_CORE = 'no'
+    CYGWIN_PACKET_MANAGER = 'yes'; CYGWIN_PACKAGES = 'curl,lftp,nano'; INSTALL_LFTP4WIN_CORE = 'no'
     CYGWIN_MIRROR = 'https://mirror.invalid/cygwin/'; DELETE_CYGWIN_PACKAGE_CACHE = 'no'
   }
   $run = Invoke-Case -Dir $dir -CoreUrl $skeleton
   Test-That 'settings: ends with exit code 0' { $run.Exit -eq 0 }
-  Test-That 'settings: the user name' { (Get-Content -LiteralPath "$dir\system\etc\passwd" -Raw) -clike 'seedbox:*' }
   Test-That 'settings: the packages' { (Get-SetupValue $run '--packages') -ceq 'curl,lftp,nano' }
   Test-That 'settings: the mirror' { (Get-SetupValue $run '--site') -ceq 'https://mirror.invalid/cygwin/' }
   Test-That 'settings: opens the package manager' { $run.Setup -ccontains '--package-manager' }
   Test-That 'settings: keeps the package cache' { Test-Path -LiteralPath "$dir\system\.pkg-cache\package.tar" }
   Test-That 'settings: installs no skeleton' { -not (Test-Path -LiteralPath "$dir\home") -and -not (Test-Path -LiteralPath "$dir\system\.core-installed") }
-  Test-Golden -When 'settings' -Dir $dir -Folder "$golden\nocore" -UserName 'seedbox'
+  Test-Golden -When 'settings' -Dir $dir -Folder "$golden\nocore"
 
   $dir = New-Case -Folder 'proxy' -Setting @{ PROXY_HOST = 'proxy.invalid'; PROXY_PORT = '3128' }
   $run = Invoke-Case -Dir $dir -CoreUrl $skeleton
@@ -401,7 +410,7 @@ try {
   $other = New-InstallFolder -Path (Join-Path $work 'other')
   $run = Invoke-Case -Dir $dir -CoreUrl $skeleton -From $other
   Test-That 'started from another folder: installs beside the installer' {
-    $run.Exit -eq 0 -and (Get-Item -LiteralPath "$dir\system\etc\passwd").Length -gt 0 -and -not (Get-ChildItem -LiteralPath $other -Force)
+    $run.Exit -eq 0 -and (Test-Path -LiteralPath "$dir\system\etc\lftp.conf") -and -not (Get-ChildItem -LiteralPath $other -Force)
   }
 
   # -------------------------------------------------------------------------
@@ -417,29 +426,22 @@ try {
         $run.Exit -eq 0 -and (Get-SetupValue $run '--root') -ceq "$dir\system" -and
         (Get-Content -LiteralPath "$dir\system\etc\lftp.conf") -eq 'from the skeleton'
       }
-      Test-That "$shell, odd folder name: passwd has the home here" {
-        (Get-Content -LiteralPath "$dir\system\etc\passwd" -Raw).Contains(":/cygdrive/$($dir.Substring(0, 1).ToLowerInvariant())$($dir.Substring(2).Replace('\', '/'))/home:/bin/bash")
-      }
+      Test-That "$shell, odd folder name: Cygwin setup gets the home here" { $run.Calls -ccontains "home`t$dir\home" }
       Test-Golden -When "$shell, odd folder name" -Dir $dir
     }
     $dir = New-Case -Folder 'quotes' -Setting @{
-      LFTP4WIN_USERNAME = '"seedbox"'; CYGWIN_PACKAGES = '"curl,lftp,nano"'; CYGWIN_MIRROR = '"https://mirror.invalid/cygwin/"'; CYGWIN_PACKET_MANAGER = '--package-manager'
+      CYGWIN_PACKAGES = '"curl,lftp,nano"'; CYGWIN_MIRROR = '"https://mirror.invalid/cygwin/"'; CYGWIN_PACKET_MANAGER = '--package-manager'
     }
     $run = Invoke-Case -Dir $dir -CoreUrl $skeleton
     Test-That 'quotes around a setting are not part of it' {
-      $run.Exit -eq 0 -and (Get-SetupValue $run '--packages') -ceq 'curl,lftp,nano' -and (Get-SetupValue $run '--site') -ceq 'https://mirror.invalid/cygwin/' -and
-      (Get-Content -LiteralPath "$dir\system\etc\passwd" -Raw) -clike 'seedbox:*'
+      $run.Exit -eq 0 -and (Get-SetupValue $run '--packages') -ceq 'curl,lftp,nano' -and (Get-SetupValue $run '--site') -ceq 'https://mirror.invalid/cygwin/'
     }
     Test-That 'the switch itself opens the package manager too' { $run.Setup -ccontains '--package-manager' }
-    $dir = New-Case -Folder 'spaces' -Setting @{ LFTP4WIN_USERNAME = 'seed box  '; INSTALL_LFTP4WIN_CORE = 'yes ' }
+    $dir = New-Case -Folder 'spaces' -Setting @{ CYGWIN_PACKAGES = 'curl,lftp  '; INSTALL_LFTP4WIN_CORE = 'yes ' }
     $run = Invoke-Case -Dir $dir -CoreUrl $skeleton
     Test-That 'a space at the end of a settings line does no harm' {
-      $run.Exit -eq 0 -and (Test-Path -LiteralPath "$dir\home\.bashrc") -and (Get-Content -LiteralPath "$dir\system\etc\passwd" -Raw) -clike 'seed box:*'
+      $run.Exit -eq 0 -and (Test-Path -LiteralPath "$dir\home\.bashrc") -and (Get-SetupValue $run '--packages') -ceq 'curl,lftp'
     }
-    # The user name ends up in files that cmd and bash run.
-    $dir = New-Case -Folder 'bad-name' -Setting @{ LFTP4WIN_USERNAME = 'a"b$(id)' }
-    $run = Invoke-Case -Dir $dir -CoreUrl $skeleton
-    Test-That 'a user name that would be run as code is refused' { $run.Exit -eq 1 -and -not $run.Setup -and $run.Text -match 'LFTP4WIN_USERNAME' }
 
     # -----------------------------------------------------------------------
     Write-Host ''

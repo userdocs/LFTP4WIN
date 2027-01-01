@@ -129,7 +129,7 @@ try {
   # window runs the probe instead, in the environment the launcher made. bash has
   # no path in front, as in the WinSCP commands, so that a wrong PATH shows.
   function Test-Start {
-    param([string]$When, [string]$Launcher, [string]$WindowLine)
+    param([string]$When, [string]$Launcher, [string]$WindowLine, [string]$User = [Environment]::UserName)
     Write-Host ''
     Write-Host "== Start $When, with $Launcher"
     $copy = 'compat-start.cmd'
@@ -152,6 +152,7 @@ try {
     Test-That "${When}: HOME is the folder's home" { (Get-OutsideRealPath -Path $found['home']) -eq $homeDir }
     # ssh and others ask for this one and not for HOME.
     Test-That "${When}: the account's home is the folder's home" { (Get-OutsideRealPath -Path $found['account']) -eq $homeDir }
+    Test-That "${When}: the user inside is $User" { $found['user'] -eq $User }
     Test-That "${When}: ssh reads the user's own settings" { $found['ssh'] -eq 'hostname compat.invalid' }
     Test-That "${When}: lftp runs" { $found['lftp'] -like 'LFTP*' }
     Test-That "${When}: the shell has the functions the WinSCP commands use" { $found['functions'] -eq 'function function' }
@@ -160,8 +161,8 @@ try {
   }
 
   function Test-FromTerminal {
-    param([string]$When)
-    Test-Start -When $When -Launcher 'LFTP4WIN-terminal.cmd' -WindowLine 'start "" "%LFTP4WIN_ROOT%\bin\mintty.exe" --nopin --title LFTP4WIN -e /bin/bash -li'
+    param([string]$When, [hashtable]$More = @{})
+    Test-Start -When $When @More -Launcher 'LFTP4WIN-terminal.cmd' -WindowLine 'start "" "%LFTP4WIN_ROOT%\bin\mintty.exe" --nopin --title LFTP4WIN -e /bin/bash -li'
   }
 
   function Get-UserFileHash {
@@ -245,6 +246,7 @@ try {
   $probe = Join-Path $work 'probe.sh'
   [IO.File]::WriteAllText($probe, @'
 echo "probe-home=$(cygpath -w "$HOME")"
+echo "probe-user=$(id -un)"
 echo "probe-account=$(cygpath -w "$(getent passwd "$(id -un)" | cut -d: -f6)")"
 echo "probe-ssh=$(ssh -G compat-host | grep '^hostname ')"
 echo "probe-lftp=$(lftp --version | head -n 1)"
@@ -280,7 +282,8 @@ echo "probe-end=yes"
     [IO.File]::WriteAllText("$InstallDir\home\.ssh\config", "Host compat-host`n  HostName compat.invalid`n")
     foreach ($file in $userFiles) { [IO.File]::AppendAllText((Join-Path $InstallDir $file), "`n# the user's own line`n") }
 
-    Test-FromTerminal -When 'before the update'
+    # The old skeleton leaves the user to the passwd file that the old scripts write.
+    Test-FromTerminal -When 'before the update' -More @{ User = 'LFTP4WIN' }
     $userHashes = Get-UserFileHash
 
     Test-Update -When 'first update' -UserHashes $userHashes

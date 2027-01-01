@@ -5,7 +5,6 @@ set LFTP4WIN_BASE=%~dp0
 set LFTP4WIN_ROOT=%~dp0system
 
 set PATH=%LFTP4WIN_ROOT%\bin
-set USERNAME=LFTP4WIN
 set HOME=%LFTP4WIN_BASE%home
 set GROUP=None
 set GRP=
