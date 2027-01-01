@@ -74,7 +74,7 @@ The owner set this on 2026-12-30. The work is the installer, how it unpacks the 
     - Found on 2026-12-31: Cygwin's setup program carries an Authenticode signature that Windows reports as valid. The signer is `CN=Jon Turney`, and the certificate runs out on 2027-04-02, so a check must not pin that one certificate.
     - `AGENTS.md` section 1 calls the installer "one Windows batch file", and its installer rules describe the `echo` lines. Both change with this item.
 
-- [ ] **4. The user inside Cygwin is the Windows account**
+- [x] **4. The user inside Cygwin is the Windows account**
   - **Goal:** the user and group come from Windows through `system/etc/nsswitch.conf`, and the home folder is the folder's `home`. The installer and `portable-init.sh` no longer write `passwd` or `group`. The `LFTP4WIN_USERNAME` setting is gone.
   - **Already decided:** design 6.1, where the owner chose option A, and 7.4.
   - **Repositories:** both.
@@ -187,7 +187,7 @@ Found while reading the code on 2026-12-28. None is an item yet. Fold one into t
 
 These need no run of feature-dev, and no agent does them unasked.
 
-- **Pushing to `master`.** `modernise` is pushed in both repositories since 2027-01-01, `master` is not. Design 10 gives the order: the installer's commits up to and including item 2 reach `master` before the skeleton's, because the skeleton's workflow needs `tests/Test-Install.ps1` and `tests/Test-Compat.ps1` on the installer branch it pairs with. Item 4 itself can land in either order.
+- **Pushing to `master`.** `modernise` is pushed in both repositories since 2027-01-01, `master` is not. Design 10 gives the order: the installer's commits up to and including item 2 reach `master` before the skeleton's, because the skeleton's workflow needs `tests/Test-Install.ps1` and `tests/Test-Compat.ps1` on the installer branch it pairs with. Item 4 works for users in either order, but the installer's tests on `master` fail until the skeleton's part is there, so the skeleton goes first.
 - **Still to do after the first push:** download the skeleton's branch zip and confirm that `export-ignore` leaves the same files out as `git archive` does.
 - **Registry values left by test installs** on the development PC: say whether they are to be removed. Item 1 makes the test clean up after itself.
 - **The manual check** in design 9, once milestone 1 is built.

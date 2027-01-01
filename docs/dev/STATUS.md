@@ -5,7 +5,7 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`.
 - **Nothing starts until the owner says so.** The owner said this on 2026-12-29. It covers starting a backlog item, and going from one phase of an item to the next where that phase waits for the owner.
 - **Nothing is run on the owner's PC: use GitHub Actions.** The owner said this on 2026-12-31: no Cygwin installs there, and no windows that pop up. So no test, no gate of `verify.ps1` and no probe that starts a program is run there; an agent only reads and edits files and uses Git. The tests run in `.github/workflows/test-install.yml`, once the owner allows the push. This stands in place of "run the gates before each commit" in both `AGENTS.md` files and in `CLAUDE.md`.
 - **Workflow:** the `feature-dev` plugin, one backlog item at a time. The owner chose it on 2026-12-29 in place of the superpowers workflow, which is archived in `docs/dev/archive/superpowers/`.
-- **Backlog:** `docs/dev/BACKLOG.md`: twelve items in two milestones. Items 1 to 3 are done. The owner asked on 2026-12-30 for the installer to be brought in line with current PowerShell, unattended as now, with no feature lost except obsolete ones such as 32-bit, and with security first: that is item 3, and the items after it moved up by one. Taking ConEmu out is not one of them: the owner asked for it on 2026-12-29 and set it aside on 2026-12-30, to handle later. What was found about it is kept under "Set aside by the owner" in the backlog, and no agent starts it.
+- **Backlog:** `docs/dev/BACKLOG.md`: twelve items in two milestones. Items 1 to 4 are done. The owner asked on 2026-12-30 for the installer to be brought in line with current PowerShell, unattended as now, with no feature lost except obsolete ones such as 32-bit, and with security first: that is item 3, and the items after it moved up by one. Taking ConEmu out is not one of them: the owner asked for it on 2026-12-29 and set it aside on 2026-12-30, to handle later. What was found about it is kept under "Set aside by the owner" in the backlog, and no agent starts it.
 - **Scope, set by the owner on 2026-12-30:** the installer, how it unpacks the skeleton, and the Cygwin environment an install ends with. The WinSCP custom commands and the scripts they run are not changed and must keep working. The rule is in both `AGENTS.md` files and at the top of the backlog.
 - **Active branch:** `modernise` in both repositories, pushed to GitHub since 2027-01-01, when the owner allowed it. `master` is not pushed to.
 - **Focus, agreed with the owner on 2026-12-28:** keep the Cygwin install to its own folder, in Cygwin's own way where there is one.
@@ -13,10 +13,10 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`.
 
 ## Current state
 
-- **Item in hand:** item 4, the user inside Cygwin is the Windows account. The owner said "continue" on 2026-12-31. The owner chose the smallest change and said to start on 2027-01-01. Phase 6: the findings of the review are fixed, and the fixes are being reviewed.
-- **Last completed:** item 3, the installer in current PowerShell, on 2026-12-31. The owner had every finding of its review fixed.
+- **Item in hand:** none. Nothing starts until the owner says so.
+- **Last completed:** item 4, the user inside Cygwin is the Windows account, on 2027-01-01. It is on `modernise` in both repositories and not on `master`.
 - **Models:** the owner said on 2026-12-31 that nothing runs on Fable. The session runs on Opus and writes the code, and subagents follow the routing table in `CLAUDE.md`.
-- **Next:** the review of the fixes, then the summary of item 4.
+- **Next:** item 5, one start-up file, when the owner says so.
 
 ## Item 4: what was found, and the proposals
 
@@ -33,7 +33,7 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`.
   - **Who writes it:** the installer, in PowerShell; then each start, in `system/.core-cleanup` of the skeleton, which the start script of an older install runs too. `portable-init.sh` has the same lines, for an install without a skeleton or with an older one. The skeleton has no `nsswitch.conf` of its own. The tests compare all three.
   - **Nothing needs `HOME` to find its home any more**, `WinSCP.exe` started by itself and VSCode included, but for a folder with a `#`. So `help\start - vscode.cmd` is as it was, and the git in VSCode keeps the user's own `.gitconfig`.
   - A folder with a `#` in its name cannot be written in that file, where a `#` always starts a comment. It gets `db_home: env`: there VSCode and a `WinSCP.exe` started by itself get the Windows profile as home, and with an accent as well the home is wrong everywhere. `portable-init.sh` has had a fault with a `#` for longer: its `sed` line for the package cache.
-  - **Order for `master`:** either repository can land first. The start script does not count on the skeleton having the lines.
+  - **Order for `master`:** either repository can land first. The start script does not count on the skeleton having the lines. The installer's tests do, so on `master` they fail until the skeleton's part is there.
   - After a move, the file names the old place until the first start from a launcher, as the `passwd` file did.
 - **Both proposals:** the installer writes the same `nsswitch.conf` as the skeleton, after Cygwin's setup and before the first Cygwin program it starts, and gives setup the folder's `HOME`. The launchers lose their `USERNAME` line. `SHELL`, `GROUP` and `GRP` stay for item 5.
   - Smallest: old `passwd` and `group` files stay where they are, unread.
@@ -122,6 +122,7 @@ Found in phase 2, on 2026-12-31. **Tried** means it was run, the rest was read.
 
 ## Latest verification
 
+- 2027-01-01, item 4 as finished, on GitHub, the first item tested there. Here (`aff69c1`): `install` (74 of 74), `compat` (80 of 80), `features` (108 of 108), `download` (34 of 34 in each PowerShell) and `outside` pass. Skeleton (`d407042`, with that installer): `install` and `compat` pass with the same counts. The install is made in a folder with a space and an accent in its name, and the older install is moved to one with an accent. Each new check for a fault in the code failed before its fix. No workflow file changed. `lock` was not run: it is in no workflow.
 - 2026-12-31, item 3 as finished, each repository on its own. Here: `install` (60 of 60), `compat` (72 of 72), `features` (103 of 103), `download` (34 of 34 in each PowerShell), `lock`, `outside` and `actions` pass. Skeleton: `install`, `compat` and `actions` pass with the same counts. Each new check for a fault in the code failed before its fix. Before the review, a real install with Windows PowerShell made unavailable passed 59 of 59 on PowerShell 7.7.1, and with each of 18 protections taken out in turn a test failed. `zizmor` 1.34.0 finds nothing in either workflow, run offline. The workflows have not run on GitHub.
 - 2026-12-31, item 2 as finished, each repository on its own. Here: `install` (52 of 52), `compat` (72 of 72), `lock`, `outside` and `actions` pass. Skeleton: `install`, `compat` and `actions` pass, with the same counts. On clones of the skeleton with breaks in them, under Windows PowerShell, each break makes its own checks fail and no others, a lost `PATH` and an exclude list that names too much among them. `zizmor` 1.34.0 finds nothing in either workflow. The workflows have not run on GitHub.
 - 2026-12-31, item 1, each repository on its own. Before the option was added, `install` failed on `setup\rootdir`, `setup\x86_64\rootdir` and the updater check, and on nothing else. As finished, here: `install` (52 of 52), `lock`, `outside` and `actions` pass. Skeleton: `install` (52 of 52) and `actions` pass. An install through a junction also passes 52 of 52. The generated updater was read, not run.
