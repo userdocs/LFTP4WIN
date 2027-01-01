@@ -91,10 +91,12 @@ try {
   )
   foreach ($server in $servers) {
     Test-That "refused: $($server[0])" {
-      # Each a few times, because a server that refused twice and then did not answer is judged by the last.
-      foreach ($address in @($server | Select-Object -Skip 2) * 3) {
+      # Each twice, because a server that refused and then did not answer is judged by the last.
+      # Not when it was accepted: once is too often.
+      foreach ($address in @($server | Select-Object -Skip 2) * 2) {
         [IO.File]::WriteAllText($target, 'from before')
         $refusal = Get-Refusal { Save-Download -Uri $address -Destination $target }
+        if (-not $refusal) { throw "$address was accepted" }
         if ($refusal -match $server[1]) { break }
       }
       if ($refusal -notmatch $server[1]) { throw "expected '$($server[1])', got '$refusal'" }

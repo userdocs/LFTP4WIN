@@ -12,7 +12,8 @@
   Nothing in the installer knows about this. The copy gets one function put in
   the place of another, the one that downloads Cygwin's setup and checks it.
   Test-Download.ps1 checks that one. The installer from before PowerShell can be
-  tested too: it runs the first curl.exe on PATH, and that is the stand-in.
+  run too, to compare: it runs the first curl.exe on PATH, and that is the
+  stand-in. It fails the checks for what has changed since.
 
   The real curl.exe must never be found here. With it, the old installer makes a
   real install.
@@ -50,7 +51,6 @@ $source = @'
 using System;
 using System.IO;
 using System.Linq;
-using System.Text;
 
 static class StandIn {
   static string After(string[] args, string name) {
@@ -63,9 +63,6 @@ static class StandIn {
     string name = Path.GetFileNameWithoutExtension(self).ToLowerInvariant();
     string log = Environment.GetEnvironmentVariable("STANDIN_LOG");
     File.AppendAllText(log, name + "\t" + string.Join("\t", args) + "\n");
-    var output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false));
-    output.NewLine = "\n";
-    output.AutoFlush = true;
 
     if (name.StartsWith("setup")) {
       string code = Environment.GetEnvironmentVariable("STANDIN_EXIT");
@@ -105,19 +102,10 @@ static class StandIn {
         else if (url.StartsWith("file:")) File.Copy(new Uri(url).LocalPath, target, true);
         else return 22;
         return 0;
-      case "mkgroup":
-        output.WriteLine("None:S-1-5-21-1-2-3-513:197121:");
-        return 0;
-      case "bash":
-        // What the installer from before PowerShell builds in bash.
-        string at = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(self), "..", "..", "home"));
-        output.WriteLine(Environment.GetEnvironmentVariable("USERNAME") + ":*:1001:197121:U-PC\\winuser,S-1-5-21-1-2-3-1001:/cygdrive/"
-          + char.ToLowerInvariant(at[0]) + at.Substring(2).Replace('\\', '/') + ":/bin/bash");
-        return 0;
       case "ln":
         // The first Cygwin program after the setup. Cygwin reads the file when a program starts.
         string accounts = Path.Combine(Path.GetDirectoryName(self), "..", "etc", "nsswitch.conf");
-        File.AppendAllText(log, "accounts\t" + (File.ReadAllText(accounts).Contains("db_home: env") ? "yes" : "no") + "\n");
+        File.AppendAllText(log, "accounts\t" + (File.ReadAllText(accounts).Contains("db_home: /cygdrive/") ? "yes" : "no") + "\n");
         return 0;
       case "touch":
         File.WriteAllText(args.Last(), "");
@@ -306,7 +294,10 @@ function Get-SetupValue {
 
 function Test-Golden {
   param([string]$When, [string]$Dir, [string]$Folder = $golden)
-  foreach ($file in 'LFTP4WIN-updater.cmd', 'LFTP4WIN-terminal.cmd', 'system\portable-init.sh', 'system\etc\nsswitch.conf') {
+  Test-That "${When}: generates system\etc\nsswitch.conf as it should be" {
+    $latin1.GetString([IO.File]::ReadAllBytes("$Dir\system\etc\nsswitch.conf")) -ceq $latin1.GetString([Text.Encoding]::UTF8.GetBytes((Get-ExpectedAccountFile -InstallDir $Dir)))
+  }
+  foreach ($file in 'LFTP4WIN-updater.cmd', 'LFTP4WIN-terminal.cmd', 'system\portable-init.sh') {
     $from = Join-Path $Folder (Split-Path $file -Leaf)
     if (-not (Test-Path -LiteralPath $from)) { $from = Join-Path $golden (Split-Path $file -Leaf) }
     Test-That "${When}: generates $file as it should be" {
@@ -357,10 +348,8 @@ try {
   Set-Content -LiteralPath "$dir\home\my own file.txt" -Value 'mine'
   # An install from before nsswitch.conf has this one, which Cygwin no longer reads.
   Set-Content -LiteralPath "$dir\system\etc\passwd" -Value 'from before'
-  $withAccounts = New-Skeleton -Name 'accounts' -More @{ 'LFTP4WIN-CORE-master/system/etc/nsswitch.conf' = 'from the skeleton' }
-  $run = Invoke-Case -Dir $dir -CoreUrl $withAccounts
+  $run = Invoke-Case -Dir $dir -CoreUrl $skeleton
   Test-That 'again: ends with exit code 0' { $run.Exit -eq 0 }
-  Test-That 'again: the nsswitch.conf of the skeleton is the one that counts' { (Get-Content -LiteralPath "$dir\system\etc\nsswitch.conf") -eq 'from the skeleton' }
   Test-That 'again: leaves an old passwd alone' { (Get-Content -LiteralPath "$dir\system\etc\passwd") -eq 'from before' }
   Test-That 'again: puts the skeleton back as it came' { (Get-Content -LiteralPath "$dir\system\etc\lftp.conf") -eq 'from the skeleton' }
   Test-That 'again: leaves what is not in the skeleton' { (Get-Content -LiteralPath "$dir\home\my own file.txt") -eq 'mine' }
@@ -427,6 +416,12 @@ try {
       }
       Test-That "$shell, odd folder name: Cygwin setup gets the home here" { $run.Calls -ccontains "home`t$dir\home" }
       Test-Golden -When "$shell, odd folder name" -Dir $dir
+    }
+    # Cygwin takes the rest of a line from a # on for a comment, so this folder cannot be written there.
+    $dir = New-Case -Folder 'number #1'
+    $run = Invoke-Case -Dir $dir -CoreUrl $skeleton
+    Test-That 'a folder with a # in its name: the home folder is left to HOME' {
+      $run.Exit -eq 0 -and (Get-Content -LiteralPath "$dir\system\etc\nsswitch.conf") -ccontains 'db_home: env'
     }
     $dir = New-Case -Folder 'quotes' -Setting @{
       CYGWIN_PACKAGES = '"curl,lftp,nano"'; CYGWIN_MIRROR = '"https://mirror.invalid/cygwin/"'; CYGWIN_PACKET_MANAGER = '--package-manager'

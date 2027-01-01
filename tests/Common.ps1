@@ -91,6 +91,13 @@ function Invoke-Batch {
   [pscustomobject]@{ Exit = if ($inTime) { $process.ExitCode }; Text = $text }
 }
 
+# What system\etc\nsswitch.conf must hold in an install: the golden file, with the home folder there in it.
+function Get-ExpectedAccountFile {
+  param([string]$InstallDir)
+  $homeDir = '/cygdrive/' + $InstallDir.Substring(0, 1).ToLowerInvariant() + $InstallDir.Substring(2).Replace('\', '/') + '/home'
+  [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'golden\nsswitch.conf')).Replace('{HOME}', $homeDir.Replace('%', '%%').Replace(' ', '%_'))
+}
+
 # Copies a script with one piece of text in it replaced, the first of as many
 # as expected. Every other byte stays, line endings too.
 function Copy-Replaced {

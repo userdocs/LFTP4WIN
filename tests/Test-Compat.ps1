@@ -131,7 +131,7 @@ try {
   # window runs the probe instead, in the environment the launcher made. bash has
   # no path in front, as in the WinSCP commands, so that a wrong PATH shows.
   function Test-Start {
-    param([string]$When, [string]$Launcher, [string]$WindowLine, [string]$User = [Environment]::UserName)
+    param([string]$When, [string]$Launcher, [string]$WindowLine, [string]$User = [Environment]::UserName, [switch]$GroupFile)
     Write-Host ''
     Write-Host "== Start $When, with $Launcher"
     $copy = 'compat-start.cmd'
@@ -155,6 +155,8 @@ try {
     # ssh and others ask for this one and not for HOME.
     Test-That "${When}: the account's home is the folder's home" { (Get-OutsideRealPath -Path $found['account']) -eq $homeDir }
     Test-That "${When}: the user inside is $User" { $found['user'] -eq $User }
+    # The old scripts write a group file at every start. It counts only as long as the old skeleton is there.
+    Test-That "${When}: the group file is $(if ($GroupFile) { 'read' } else { 'not read' })" { $found['group'] -eq $(if ($GroupFile) { 'read' } else { 'unread' }) }
     Test-That "${When}: ssh reads the user's own settings" { $found['ssh'] -eq 'hostname compat.invalid' }
     Test-That "${When}: lftp runs" { $found['lftp'] -like 'LFTP*' }
     Test-That "${When}: the shell has the functions the WinSCP commands use" { $found['functions'] -eq 'function function' }
@@ -250,6 +252,8 @@ try {
 echo "probe-home=$(cygpath -w "$HOME")"
 echo "probe-user=$(id -un)"
 echo "probe-account=$(cygpath -w "$(getent passwd "$(id -un)" | cut -d: -f6)")"
+echo 'compat-group:S-1-5-32-9999:4242:' >> /etc/group
+echo "probe-group=$(getent group compat-group > /dev/null && echo read || echo unread)"
 echo "probe-ssh=$(ssh -G compat-host | grep '^hostname ')"
 echo "probe-lftp=$(lftp --version | head -n 1)"
 echo "probe-functions=$(echo $(type -t winscp_to_bash lftp_conf_override))"
@@ -285,7 +289,7 @@ echo "probe-end=yes"
     foreach ($file in $userFiles) { [IO.File]::AppendAllText((Join-Path $InstallDir $file), "`n# the user's own line`n") }
 
     # The old skeleton leaves the user to the passwd file that the old scripts write.
-    Test-FromTerminal -When 'before the update' -More @{ User = 'LFTP4WIN' }
+    Test-FromTerminal -When 'before the update' -More @{ User = 'LFTP4WIN'; GroupFile = $true }
     $userHashes = Get-UserFileHash
 
     Test-Update -When 'first update' -UserHashes $userHashes

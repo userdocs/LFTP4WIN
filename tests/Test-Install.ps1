@@ -155,6 +155,12 @@ try {
   # asks for the home of the account and not for HOME. bash looks at the folder
   # itself, because a name with an accent can get lost on its way out.
   $homeProbe = 'd=$(getent passwd $(id -u) | cut -d: -f6); echo account home: $d; [[ -d $d/../system/applications ]] && echo home=here'
+  function Test-AccountFile {
+    param([string]$When)
+    Test-That "${When}: nsswitch.conf names the home folder here" {
+      [IO.File]::ReadAllText((Get-InstallPath 'system\etc\nsswitch.conf')) -ceq (Get-ExpectedAccountFile -InstallDir $InstallDir)
+    }
+  }
   function Test-Account {
     param([string]$When)
     Test-That "${When}: no passwd and no group file" {
@@ -164,6 +170,7 @@ try {
     $said | ForEach-Object { Write-Host "       $_" }
     Test-That "${When}: the user inside is the Windows account" { $said -contains "user=$([Environment]::UserName)" }
     Test-That "${When}: the account's home is the folder's home" { $said -contains 'home=here' }
+    Test-AccountFile -When $When
   }
 
   Write-Host ''
@@ -197,10 +204,8 @@ try {
       (Get-FileHash -LiteralPath (Get-InstallPath $file)).Hash -eq (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot "golden\$(Split-Path $file -Leaf)")).Hash
     }
   }
-  # The installer's own copy is checked in Test-Features.ps1. This is the skeleton's, unpacked over it.
-  Test-That 'the nsswitch.conf of the skeleton is the one the installer writes' {
-    (Get-FileHash -LiteralPath (Get-InstallPath 'system\etc\nsswitch.conf')).Hash -eq (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'golden\nsswitch.conf')).Hash
-  }
+  # The installer writes this one, and then each start does.
+  Test-AccountFile -When 'as installed'
   Test-That 'the updater keeps Cygwin setup out of the registry' {
     (Get-Content -LiteralPath (Get-InstallPath 'LFTP4WIN-updater.cmd') -Raw) -match '--no-write-registry \^'
   }
@@ -223,6 +228,14 @@ try {
   )
   foreach ($file in $coreFiles) {
     Test-That "skeleton: $file" { Test-Path -LiteralPath (Get-InstallPath $file) }
+  }
+  # Without a skeleton, portable-init.sh has these lines. With one, .core-cleanup has them, so that older installs get them too.
+  Test-That 'both start scripts write nsswitch.conf with the same lines' {
+    $lines = [regex]::Match([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'golden\nocore\portable-init.sh')), '(?s)## Say where the home folder is.*?\n#\n(?=## )').Value
+    $lines -and [IO.File]::ReadAllText((Get-InstallPath 'system\.core-cleanup')).Contains($lines)
+  }
+  Test-That 'the WinSCP launcher sets no user name' {
+    [IO.File]::ReadAllText((Get-InstallPath 'Double Click Me - WinSCP Startup.cmd')) -notmatch 'USERNAME'
   }
 
   Write-Host ''
@@ -260,19 +273,33 @@ try {
     Test-That 'portable-init.sh exits 0' { $initExit -eq 0 }
     Test-Account -When 'first start'
 
-    # Its terminal is the bash of the install, and nothing else sets HOME for it.
+    # Its terminal is the bash of the install, and nothing sets HOME for it. The same goes for WinSCP.exe started by itself.
     $vscode = Get-InstallPath 'help\vscode-probe.cmd'
     $vscodeLog = Join-Path $tempRoot "lftp4win-vscode-$runId.log"
     $savedHome = $env:HOME
+    $said = ''
     try {
       Remove-Item -LiteralPath Env:HOME -ErrorAction SilentlyContinue
       Copy-Replaced -Source (Get-InstallPath 'help\start - vscode.cmd') -Destination $vscode -Old 'start ..\system\applications\VSCode\code.exe ..\' -New "..\system\bin\bash.exe -lc `"$homeProbe`""
       $said = (Invoke-Batch -Folder (Get-InstallPath 'help') -Log $vscodeLog -Line '.\vscode-probe.cmd < nul' -TimeoutSeconds 60).Text
+    } catch {
+      Write-Host "       $($_.Exception.Message)"
     } finally {
       if ($savedHome) { $env:HOME = $savedHome }
       Remove-Item -LiteralPath $vscode, $vscodeLog -ErrorAction SilentlyContinue
     }
     Test-That 'the terminal of VSCode has the home here' { ($said -split '\r?\n') -contains 'home=here' }
+
+    # What Cygwin itself makes of a name with a space, a percent sign and an accent. The last start puts it right again.
+    Invoke-InstalledBash '-lc', 'HOME=$(printf ''/x/t st 100%% \303\251''); source /.core-cleanup'
+    $said = @(Invoke-InstalledBash '-lc', '[[ $(getent passwd $(id -u) | cut -d: -f6) == $(printf ''/x/t st 100%% \303\251'') ]] && echo home=same')
+    Test-That 'a start in a folder with an odd name: Cygwin reads that name' { $said -contains 'home=same' }
+    Invoke-InstalledBash '-lc', 'HOME=''/x/number #1''; source /.core-cleanup'
+    Test-That 'a start in a folder with a # in its name: the home folder is left to HOME' {
+      (Get-Content -LiteralPath (Get-InstallPath 'system\etc\nsswitch.conf')) -ccontains 'db_home: env'
+    }
+    Invoke-InstalledBash '-lc', 'source /.core-cleanup'
+    Test-AccountFile -When 'a start back in this folder'
 
     $aptCyg = Get-InstallPath 'home\bin\apt-cyg'
     $aptCygHash = '28e99c11f6e50390d3e0d3b774c46b80d586b61695b9ec08e0edd957de7ea0f6'
