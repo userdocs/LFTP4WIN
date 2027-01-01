@@ -13,15 +13,19 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`.
 
 ## Current state
 
-- **Item in hand:** item 5, one start-up file, started by the owner on 2027-01-01. Phase 4: proposals are being worked out. No code is written.
+- **Item in hand:** item 5, started by the owner on 2027-01-01. Phase 5: the trial of the mount table on GitHub, then the tests, then the change.
 - **Last completed:** item 4, the user inside Cygwin is the Windows account, on 2027-01-01. It is on `modernise` in both repositories and not on `master`.
 - **Models:** the owner said on 2026-12-31 that nothing runs on Fable. The session runs on Opus and writes the code, and subagents follow the routing table in `CLAUDE.md`.
-- **Next:** the owner chooses an approach for item 5.
+- **Next:** the trial. If the mount table does not work, back to the owner before anything is built.
 
 ## Item 5: what was found, and the direction
 
 - **The owner's words of 2027-01-01:** the installer's one job is a portable Cygwin with nothing system-wide, so the Cygwin environment has to be configured before the user ever runs it. The installer starts that, mostly through `portable-init.sh` and the files from the skeleton. The owner is open to improving it.
-- **Not answered, so unchanged for now:** whether `system/scripts/lftpsync.cmd`, in the WinSCP layer, may call a start-up file; and whether `help\start - vscode.cmd` should, which would set `HOME` again and hide the user's `.gitconfig`.
+- **Chosen by the owner on 2027-01-01: streamline the chain, with no new file.** This replaces design 6.4 and 7.2, which asked for one start-up file that every launcher calls.
+  - The installer writes the whole mount table once, naming no folder, and the skeleton ships the same file. The launchers lose their `fstab` block and its `sed` step.
+  - `system/.core-cleanup` puts the table right in installs whose old launcher still writes one line.
+  - The launchers set `CYGWIN=winsymlinks:sys` and clear `XDG_*`, `LFTP_HOME`, `CURL_HOME`, `BASH_ENV`, `ENV` and `CHERE_INVOKING`. `GROUP` and `GRP` go, `SHELL` stays.
+  - `system/etc/bash.bashrc` does the same for interactive shells, so the scheduled sync has it with `lftpsync.cmd` unchanged. `help\start - vscode.cmd` is not changed either.
 - **Read in Cygwin's `mount.cc`, not tried yet:**
   - A root line needs no path: `/ / ntfs override,bind,binary,noacl 0 0`. `bind` looks `/` up in the table so far, which has the folder of the DLL, and `override` lets it replace that entry. Such a file stays right after a move, and needs no care for spaces and accents. It departs from design 7.3, which writes the full path at every start. To be proven on GitHub first.
   - The design's two lines leave `/usr/bin` and `/usr/lib` without `noacl`: Cygwin adds those two by itself, with no such flag. They need lines of their own.
