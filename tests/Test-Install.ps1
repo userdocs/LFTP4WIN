@@ -769,6 +769,7 @@ echo "probe-left=$left"
         # Somebody who is no administrator may only have a task at their own logon, so the task has to name them.
         $said = Invoke-SyncSetup -Folder (Get-InstallPath 'downloads') -Schedule 'ONLOGON'
         $trigger = ([xml](Get-SyncTask)).Task.Triggers.LogonTrigger
+        Write-Host "       at the logon of [$($trigger.UserId)]: $(Get-SyncTaskPath)"
         Test-That 'the sync can run at each logon, of this user only' { $trigger.UserId -and (Get-SyncTaskPath) -eq "`"$(Get-InstallPath 'system\scripts\lftpsync.cmd')`"" -and $said -match 'task has been created' }
         Test-That 'and no file of that is left' { -not (Get-ChildItem -LiteralPath (Get-InstallPath 'system\tmp') -Filter '*.xml' -Force) }
         $said = Invoke-SyncSetup -Folder (Get-InstallPath 'downloads') -Schedule 'NEVER'
@@ -957,6 +958,8 @@ public static class Program {
 '@
       New-Item -ItemType Junction -Path $link -Target $InstallDir | Out-Null
       foreach ($file in $secrets) { [IO.File]::WriteAllText($file, 'secret') }
+      # An administrator, as on GitHub, has the values of Cygwin under HKLM and may have no such key.
+      if (-not (Test-Path -LiteralPath $valueKey)) { $null = New-Item -Path $valueKey -Force }
       New-ItemProperty -Path $valueKey -Name "lftp4win-beside-$runId" -Value "\??\$beside\system" | Out-Null
       # As installs from before had it.
       $null = New-Item -Path 'HKCU:\Software\Cygwin\setup' -Force
