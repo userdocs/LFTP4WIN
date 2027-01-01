@@ -1079,7 +1079,9 @@ public static class Program {
       New-ItemProperty -Path $machineKey -Name 'rootdir' -Value "\??\$InstallDir\system" -Force | Out-Null
       $rules = New-Object Security.AccessControl.RegistrySecurity
       $rules.SetSecurityDescriptorSddlForm('D:P(A;;KA;;;BA)(A;;KA;;;SY)(A;;KR;;;BU)')
-      Set-Acl -LiteralPath $machineKey -AclObject $rules
+      # Not with Set-Acl, which does not find a key that is there.
+      $key = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($machineKey.Substring(6), [Microsoft.Win32.RegistryKeyPermissionCheck]::ReadWriteSubTree, [Security.AccessControl.RegistryRights]::ChangePermissions)
+      try { $key.SetAccessControl($rules) } finally { $key.Dispose() }
       $programs['plain'] = Start-Own "$own\plain.exe"
       # Through the link, whose name has no accent: cmd reads a batch file in a code page.
       [IO.File]::WriteAllText($plainScript, "@echo off`r`ncall `"$link\help\remove usb.cmd`" < nul > `"$helperLog`" 2>&1`r`n> `"$plainScript.exit`" echo %errorlevel%`r`n")
