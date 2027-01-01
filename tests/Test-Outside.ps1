@@ -74,6 +74,10 @@ try {
   Test-That 'only one such value is allowed' {
     (Get-Change @{ "$installations\0123" = "String:\??\$root"; 'reg:HKLM\SOFTWARE\Cygwin\Installations\0123' = "String:\??\$root" }).Count -eq 1
   }
+  Test-That 'or one for each place the install has been in' {
+    $after = $before + @{ "$installations\0123" = "String:\??\$root"; "$installations\0456" = 'String:\??\C:\Temp\moved\system'; "$installations\0789" = "String:\??\$root" }
+    @(Compare-OutsideState -Before $before -After $after -AllowedInstallRoot $root, 'C:\Temp\moved\system' -AllowedPlaces 2).Count -eq 1
+  }
   Test-That 'a value for another install is not allowed' {
     (Get-Change @{ "$installations\0123" = 'String:\??\C:\Temp\LFTP4WIN2\system' }).Count -eq 1
   }

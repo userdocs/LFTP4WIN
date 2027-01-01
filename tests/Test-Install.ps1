@@ -69,6 +69,8 @@ $lock = Enter-InstallTestLock -TimeoutMinutes $LockTimeoutMinutes
 # Set before anything can fail, because the clean-up at the end reads them.
 $outsideBefore = $null
 $installRoots = @()
+# In how many places the install has been, each of which cygwin1.dll writes down.
+$places = 1
 
 try {
   # With a space and an accent, as in the name of many a Windows user, and brackets, as Windows names a second copy.
@@ -272,6 +274,15 @@ echo "probe-left=$left"
     foreach ($task in $service.GetFolder('\').GetTasks(1)) { if ($task.Name -eq 'lftpsync') { $task.Xml } }
   }
   function Get-SyncTaskPath { ([xml](Get-SyncTask)).Task.Actions.Exec.Command }
+  function Set-SyncTaskPath {
+    param([string]$Path)
+    $service = New-Object -ComObject Schedule.Service
+    $service.Connect()
+    $folder = $service.GetFolder('\')
+    $definition = $folder.GetTask('lftpsync').Definition
+    $definition.Actions.Item(1).Path = $Path
+    $null = $folder.RegisterTaskDefinition('lftpsync', $definition, 4, $null, $null, $definition.Principal.LogonType)
+  }
   function Get-SyncTaskRest { (Get-SyncTask) -replace '<Command>[^<]*</Command>' }
 
   # Starts the install as its launchers do, up to the window they open.
@@ -680,6 +691,7 @@ echo "probe-left=$left"
         Write-Host "-- $when to $to"
         [IO.Directory]::Move($InstallDir, $to)
         $InstallDir = $to
+        if ($name) { $places++ }
         $installRoots += @($InstallDir, (Get-OutsideRealPath -Path $InstallDir) | ForEach-Object { Join-Path $_ 'system' })
         $placeFile = Get-InstallPath 'system\.install-place'
         $cleanup = Get-InstallPath 'system\.core-cleanup'
@@ -722,9 +734,9 @@ echo "probe-left=$left"
       if ($withTask) {
         # A copy of an install, or a second one, whose files are still there.
         [IO.File]::WriteAllText("$elsewhere\system\scripts\lftpsync.cmd", 'rem')
-        & "$env:SystemRoot\System32\schtasks.exe" /Create /SC MONTHLY /TN lftpsync /TR "\`"$elsewhere\system\scripts\lftpsync.cmd\`"" /ST $schedule /F | Out-Null
+        Set-SyncTaskPath -Path "`"$elsewhere\system\scripts\lftpsync.cmd`""
         $was = Get-SyncTaskPath
-        foreach ($case in ([ordered]).GetEnumerator()) {
+        foreach ($case in ([ordered]@{ 'the folder it came from is still there' = "$elsewhere\system"; 'it names a folder that was never this one' = "$elsewhere\other\system" }).GetEnumerator()) {
           if ($case.Key -match 'never') { Remove-Item -LiteralPath "$elsewhere\system\scripts\lftpsync.cmd" }
           [IO.File]::WriteAllText($placeFile, $case.Value)
           Start-Install
@@ -765,7 +777,7 @@ echo "probe-left=$left"
       $_ -match '\\Cygwin\\Installations\\' -and (Test-OutsideRoot -Data ($outsideAfter[$_] -replace '^String:') -Root $installRoots)
     }).Count -gt 0
   }
-  $outsideChanges = @(Compare-OutsideState -Before $outsideBefore -After $outsideAfter -AllowedInstallRoot $installRoots)
+  $outsideChanges = @(Compare-OutsideState -Before $outsideBefore -After $outsideAfter -AllowedInstallRoot $installRoots -AllowedPlaces $places)
   foreach ($change in $outsideChanges) { Test-That "outside: $change" { $false } }
   if (-not $outsideChanges.Count) { Test-That 'outside: nothing changed' { $true } }
 

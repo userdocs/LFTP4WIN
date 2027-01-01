@@ -209,14 +209,16 @@ function Test-OutsideRoot {
 
 # One line for each difference. The only one allowed is a new value under
 # Software\Cygwin\Installations that names this install: cygwin1.dll writes it
-# whenever a program from the folder starts, and it cannot be turned off.
+# whenever a program from the folder starts, and it cannot be turned off. It is one
+# value for each place the install has been in.
 function Compare-OutsideState {
   param(
     [Parameter(Mandatory)][hashtable]$Before,
     [Parameter(Mandatory)][hashtable]$After,
-    [Parameter(Mandatory)][AllowEmptyCollection()][string[]]$AllowedInstallRoot
+    [Parameter(Mandatory)][AllowEmptyCollection()][string[]]$AllowedInstallRoot,
+    [int]$AllowedPlaces = 1
   )
-  $allowed = 1
+  $allowed = $AllowedPlaces
   $names = @($Before.Keys) + @($After.Keys | Where-Object { -not $Before.ContainsKey($_) })
   foreach ($name in $names | Sort-Object) {
     if (-not $After.ContainsKey($name)) {
