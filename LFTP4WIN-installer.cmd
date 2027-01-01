@@ -716,26 +716,8 @@ source "/.core-cleanup"
 #
 
 '@
-  # An install with the skeleton gets these lines from .core-cleanup, which an older install has run at each start too.
-  $account = @'
-## Say where the home folder is, for ssh and others that ask for the home of the account and not for HOME
-#
-# At each start, because the folder can be moved. In nsswitch.conf %_ is a space and %% a percent sign. It cannot hold a name with a #
-#
-account_home="${HOME//%/%%}"
-account_home="${account_home// /%_}"
-[[ "$account_home" == *'#'* ]] && account_home='env'
-account_file="# Written by LFTP4WIN at each start. Cygwin takes the user and group from
-# Windows, and the home folder is the one of this install.
-passwd: db
-group: db
-db_home: $account_home
-db_shell: /bin/bash"
-[[ "$(cat /etc/nsswitch.conf 2> /dev/null)" == "$account_file" ]] || printf '%s\n' "$account_file" > /etc/nsswitch.conf
-#
-
-'@
-  if (-not $Core) { $update = $account }
+  if (-not $Core) { $update = '' }
+  # The lines that say where the home folder is are in .core-cleanup too, for installs with an older portable-init.sh.
   @'
 #!/usr/bin/env bash
 #
@@ -751,7 +733,22 @@ pkg_cache_dir=$(cygpath -w "$LFTP4WIN_ROOT/.pkg-cache")
 #
 sed -ri 's#(.*)\.pkg-cache$#'"\t${pkg_cache_dir//\\/\\\\}"'#' /etc/setup/setup.rc
 #
-{CORE}## Installing apt-cyg package manager to home folder ~/bin
+{CORE}## Say where the home folder is, for ssh and others that ask for the home of the account and not for HOME
+#
+# At each start, because the folder can be moved. In nsswitch.conf %_ is a space and %% a percent sign. It cannot hold a name with a #
+#
+account_home="${HOME//%/%%}"
+account_home="${account_home// /%_}"
+[[ "$account_home" == *'#'* ]] && account_home='env'
+account_file="# Written by LFTP4WIN at each start. Cygwin takes the user and group from
+# Windows, and the home folder is the one of this install.
+passwd: db
+group: db
+db_home: $account_home
+db_shell: /bin/bash"
+[[ "$(cat /etc/nsswitch.conf 2> /dev/null)" == "$account_file" ]] || printf '%s\n' "$account_file" > /etc/nsswitch.conf
+#
+## Installing apt-cyg package manager to home folder ~/bin
 #
 # This one version, checked by its hash, and only when it is not there yet
 #

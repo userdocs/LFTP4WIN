@@ -80,7 +80,7 @@ The owner set this on 2026-12-30. The work is the installer, how it unpacks the 
   - **Repositories:** both.
   - **Done when:** `install` and `compat` pass, with checks that there is no `passwd` or `group` file, that the user inside is the Windows account, and that an older install keeps its home.
   - **Earlier proposal:** plan task 3.
-  - **Known traps:** measured on 2026-12-28: with `db_home: env` and `HOME` not set, home becomes the Windows profile. Every launcher must set `HOME`. `db_home: /home` gives the wrong folder on an older install's mount table. Found on 2027-01-01: `db_home: env` gives the wrong home when the path has an accent, so the path itself is written at every start. The ledger has the details.
+  - **Known traps:** measured on 2026-12-28: with `db_home: env` and `HOME` not set, home becomes the Windows profile. Since the path itself is written, only what runs `portable-init.sh` must set `HOME`, because that value is what gets written. `db_home: /home` gives the wrong folder on an older install's mount table. Found on 2027-01-01: `db_home: env` gives the wrong home when the path has an accent, so the path itself is written at every start. The ledger has the details.
   - **The WinSCP layer:** the user name changes, so phase 2 finds every place the layer reads it or the home folder. A search on 2026-12-30 found such reads in `winscp_lftpsync_setup.WinSCPextension.sh` and `system/scripts/functions.sh`; they were not read through.
 
 - [ ] **5. One start-up file**
@@ -90,7 +90,7 @@ The owner set this on 2026-12-30. The work is the installer, how it unpacks the 
   - **Done when:** `install` and `compat` pass, with checks for the mount, the environment inside, every entry point calling the file, a second start while one is running, and a start with nothing set outside, as Task Scheduler does.
   - **Earlier proposal:** plan tasks 4 and 5.
   - **Known traps:**
-    - `system/.core-cleanup` writes `nsswitch.conf` with the home folder in it at every start, since item 4. An install without the skeleton has the same lines in `portable-init.sh`, and the installer writes the file once in PowerShell. Keep them equal.
+    - `system/.core-cleanup` writes `nsswitch.conf` with the home folder in it at every start, since item 4. `portable-init.sh` has the same lines, for installs without the skeleton or with an older one, and the installer writes the file once in PowerShell. Keep them equal.
     - The updater in installs already in use writes no `fstab`: after a start from `Double Click Me` and a move of the folder, it would run with the stale root line (found by reading, 2026-12-31).
     - A root line that names the old place must be gone before any Cygwin program runs in a moved folder: with a stale line, `/etc` and `/tmp` are not found.
     - A path in the mount table needs `\040` for a space and UTF-8 for an accent. Written from `cmd`, it depends on the console's code page.
@@ -187,7 +187,7 @@ Found while reading the code on 2026-12-28. None is an item yet. Fold one into t
 
 These need no run of feature-dev, and no agent does them unasked.
 
-- **Pushing to `master`.** `modernise` is pushed in both repositories since 2027-01-01, `master` is not. Design 10 gives the order: the installer's commits up to and including item 2 reach `master` before the skeleton's, because the skeleton's workflow needs `tests/Test-Install.ps1` and `tests/Test-Compat.ps1` on the installer branch it pairs with.
+- **Pushing to `master`.** `modernise` is pushed in both repositories since 2027-01-01, `master` is not. Design 10 gives the order: the installer's commits up to and including item 2 reach `master` before the skeleton's, because the skeleton's workflow needs `tests/Test-Install.ps1` and `tests/Test-Compat.ps1` on the installer branch it pairs with. Item 4 itself can land in either order.
 - **Still to do after the first push:** download the skeleton's branch zip and confirm that `export-ignore` leaves the same files out as `git archive` does.
 - **Registry values left by test installs** on the development PC: say whether they are to be removed. Item 1 makes the test clean up after itself.
 - **The manual check** in design 9, once milestone 1 is built.
