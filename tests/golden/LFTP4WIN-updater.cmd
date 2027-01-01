@@ -62,8 +62,12 @@ if /i "%REPLY%"=="y" (
     )
 )
 
-set /p "SKIPCORE=Skip downloading core files? [y/n] (default is [y]): " || set "SKIPCORE=y"
-echo.
+REM Only where LFTP4WIN-CORE is installed
+set "SKIPCORE=y"
+if exist "%LFTP4WIN_ROOT%\.core-installed" (
+    set /p "SKIPCORE=Skip downloading core files? [y/n] (default is [y]): " || set "SKIPCORE=y"
+    echo.
+)
 
 if /i "%REPLY%"=="y" (
     echo =====================================================
@@ -209,10 +213,16 @@ REM PowerShell does the check, with the script at the end of this file.
         exit /b 1
     )
 
-    "%LFTP4WIN_POWERSHELL%" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create(([IO.File]::ReadAllText($env:LFTP4WIN_UPDATER) -split '# POWERSHELL PART\r?\n')[-1]))" || (
-        del /q "%LFTP4WIN_SETUP%" "%LFTP4WIN_SETUP%.sig" 2>nul
+    "%LFTP4WIN_POWERSHELL%" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create(([IO.File]::ReadAllText($env:LFTP4WIN_UPDATER) -split '# POWERSHELL PART\r?\n')[-1]))"
+    set "SIGNED=%errorlevel%"
+    if not "%SIGNED%"=="0" del /q "%LFTP4WIN_SETUP%" "%LFTP4WIN_SETUP%.sig" 2>nul
+    if "%SIGNED%"=="2" (
         echo Error: Cygwin Setup is not signed with the key this updater knows, so it was not run.
         echo Get the newest installer from https://github.com/userdocs/LFTP4WIN and run it in this folder.
+        exit /b 1
+    )
+    if not "%SIGNED%"=="0" (
+        echo Error: the signature of Cygwin Setup could not be checked, so it was not run. Try again later.
         exit /b 1
     )
     del /q "%LFTP4WIN_SETUP%.sig" 2>nul
@@ -386,4 +396,5 @@ if ($env:LFTP4WIN_RESET) { exit [int](-not (Reset-Permission -Root $env:LFTP4WIN
 $setup = [IO.File]::OpenRead($env:LFTP4WIN_SETUP)
 $good = Test-CygwinSignature -File $setup -Signature ([IO.File]::ReadAllBytes("${env:LFTP4WIN_SETUP}.sig"))
 $setup.Dispose()
-exit [int](-not $good)
+# 1 is any other error
+exit $(if ($good) { 0 } else { 2 })

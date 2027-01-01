@@ -21,13 +21,13 @@ if [[ -f /.core-installed && $CORE_UPDATE = 'yes' ]]; then
     lftp4win_core_url="https://github.com/userdocs/LFTP4WIN-CORE/archive/master.zip"
     echo -e "\nDownload URL=$lftp4win_core_url"
     # -q: not the settings in ~/.curlrc, which turn the check of certificates off
-    if curl -q -fsSL --proto =https --tlsv1.2 -o "lftp4win_core.zip" "$lftp4win_core_url"; then
-        bsdtar -X '/.core-update-excludes' -xmf "lftp4win_core.zip" --strip-components=1 -C "$lftp4win_core"
+    if curl -q -fsSL --proto =https --tlsv1.2 -o /tmp/lftp4win_core.zip "$lftp4win_core_url"; then
+        bsdtar -X '/.core-update-excludes' -xmf /tmp/lftp4win_core.zip --strip-components=1 -C "$lftp4win_core"
         [[ -d /applications ]] && touch /.core-installed
     else
         echo "LFTP4WIN CORE could not be downloaded. Nothing was changed."
     fi
-    rm -f 'lftp4win_core.zip' '.gitattributes' 'LICENSE.txt' 'README.md'
+    rm -f /tmp/lftp4win_core.zip
 fi
 #
 source "/.core-cleanup"

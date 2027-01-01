@@ -52,7 +52,7 @@ set PROXY_PORT=8080
 :: Set to 'yes' to open Cygwin's package manager during the installation, to add packages or to pick another version than the current one.
 set CYGWIN_PACKET_MANAGER=
 
-:: Select the packages to be installed automatically - required packages for LFTP4WIN:bsdtar,bash-completion,curl,lftp,ssh-pageant,openssh
+:: Select the packages to be installed automatically - required packages for LFTP4WIN:bsdtar,bash-completion,curl,lftp,ssh-pageant,openssh,procps-ng
 set CYGWIN_PACKAGES=wget,ca-certificates,gnupg,bsdtar,bash-completion,curl,lftp,ssh-pageant,openssh,openssl,sshpass,procps-ng
 
 :: Install the LFTP4WIN Skeleton files to use lftp via WinSCP and Conemu. Installs Conemu, kitty, WinSCP, notepad++ and makes a few minor modifications to the default cygin installation.
@@ -64,7 +64,7 @@ if not defined LFTP4WIN_CORE_URL set LFTP4WIN_CORE_URL=https://github.com/userdo
 :: change the URL to the closest mirror https://cygwin.com/mirrors.html
 set CYGWIN_MIRROR=https://www.mirrorservice.org/sites/sourceware.org/pub/cygwin/
 
-:: if set to 'yes' the local package cache created by cygwin setup will be deleted after installation/update
+:: if set to 'yes' the local package cache created by cygwin setup will be deleted after the installation. The updater always deletes it.
 set DELETE_CYGWIN_PACKAGE_CACHE=yes
 
 :: ============================================================================================================
@@ -478,7 +478,8 @@ if ($env:LFTP4WIN_RESET) { exit [int](-not (Reset-Permission -Root $env:LFTP4WIN
 $setup = [IO.File]::OpenRead($env:LFTP4WIN_SETUP)
 $good = Test-CygwinSignature -File $setup -Signature ([IO.File]::ReadAllBytes("${env:LFTP4WIN_SETUP}.sig"))
 $setup.Dispose()
-exit [int](-not $good)
+# 1 is any other error
+exit $(if ($good) { 0 } else { 2 })
 '@.Replace('{CHECK}', ${function:Test-CygwinSignature}).Replace('{RESET}', ${function:Reset-Permission})
   @'
 @echo off
@@ -545,8 +546,12 @@ if /i "%REPLY%"=="y" (
     )
 )
 
-set /p "SKIPCORE=Skip downloading core files? [y/n] (default is [y]): " || set "SKIPCORE=y"
-echo.
+REM Only where LFTP4WIN-CORE is installed
+set "SKIPCORE=y"
+if exist "%LFTP4WIN_ROOT%\.core-installed" (
+    set /p "SKIPCORE=Skip downloading core files? [y/n] (default is [y]): " || set "SKIPCORE=y"
+    echo.
+)
 
 if /i "%REPLY%"=="y" (
     echo =====================================================
@@ -692,10 +697,16 @@ REM PowerShell does the check, with the script at the end of this file.
         exit /b 1
     )
 
-    "%LFTP4WIN_POWERSHELL%" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create(([IO.File]::ReadAllText($env:LFTP4WIN_UPDATER) -split '# POWERSHELL PART\r?\n')[-1]))" || (
-        del /q "%LFTP4WIN_SETUP%" "%LFTP4WIN_SETUP%.sig" 2>nul
+    "%LFTP4WIN_POWERSHELL%" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create(([IO.File]::ReadAllText($env:LFTP4WIN_UPDATER) -split '# POWERSHELL PART\r?\n')[-1]))"
+    set "SIGNED=%errorlevel%"
+    if not "%SIGNED%"=="0" del /q "%LFTP4WIN_SETUP%" "%LFTP4WIN_SETUP%.sig" 2>nul
+    if "%SIGNED%"=="2" (
         echo Error: Cygwin Setup is not signed with the key this updater knows, so it was not run.
         echo Get the newest installer from https://github.com/userdocs/LFTP4WIN and run it in this folder.
+        exit /b 1
+    )
+    if not "%SIGNED%"=="0" (
+        echo Error: the signature of Cygwin Setup could not be checked, so it was not run. Try again later.
         exit /b 1
     )
     del /q "%LFTP4WIN_SETUP%.sig" 2>nul
@@ -765,13 +776,13 @@ if [[ -f /.core-installed && $CORE_UPDATE = 'yes' ]]; then
     lftp4win_core_url="https://github.com/userdocs/LFTP4WIN-CORE/archive/master.zip"
     echo -e "\nDownload URL=$lftp4win_core_url"
     # -q: not the settings in ~/.curlrc, which turn the check of certificates off
-    if curl -q -fsSL --proto =https --tlsv1.2 -o "lftp4win_core.zip" "$lftp4win_core_url"; then
-        bsdtar -X '/.core-update-excludes' -xmf "lftp4win_core.zip" --strip-components=1 -C "$lftp4win_core"
+    if curl -q -fsSL --proto =https --tlsv1.2 -o /tmp/lftp4win_core.zip "$lftp4win_core_url"; then
+        bsdtar -X '/.core-update-excludes' -xmf /tmp/lftp4win_core.zip --strip-components=1 -C "$lftp4win_core"
         [[ -d /applications ]] && touch /.core-installed
     else
         echo "LFTP4WIN CORE could not be downloaded. Nothing was changed."
     fi
-    rm -f 'lftp4win_core.zip' '.gitattributes' 'LICENSE.txt' 'README.md'
+    rm -f /tmp/lftp4win_core.zip
 fi
 #
 source "/.core-cleanup"
@@ -927,21 +938,23 @@ function Install-Lftp4win {
     Remove-Leftover -Path "$temp\setup-x86_64.exe", "$temp\lftp4win_core.zip"
   }
 
+  # A skeleton from an earlier install goes on needing its parts of these files, also when this one unpacked none.
+  $hasCore = [IO.File]::Exists("$root\.core-installed")
   $updater = "$base\LFTP4WIN-updater.cmd"
   $terminal = "$base\LFTP4WIN-terminal.cmd"
   Write-Host "`nCreating updater [$updater]"
   Write-TextFile -Path $updater -Text (Get-UpdaterText) -NewLine "`r`n"
   Write-Host "Creating [$root\portable-init.sh]"
-  Write-TextFile -Path "$root\portable-init.sh" -Text (Get-PortableInitText -Core $core) -NewLine "`n"
+  Write-TextFile -Path "$root\portable-init.sh" -Text (Get-PortableInitText -Core $hasCore) -NewLine "`n"
   Write-Host "Creating launcher [$terminal]"
-  Write-TextFile -Path $terminal -Text (Get-TerminalText -Core $core) -NewLine "`r`n"
+  Write-TextFile -Path $terminal -Text (Get-TerminalText -Core $hasCore) -NewLine "`r`n"
 
   Remove-Leftover -Path "$root\Cygwin.bat", "$root\Cygwin.ico", "$root\Cygwin-Terminal.ico"
   if ($env:DELETE_CYGWIN_PACKAGE_CACHE -eq 'yes') { Remove-Leftover -Path "$root\.pkg-cache" }
 
   Write-Host 'Resetting the permissions of the files, which takes some seconds'
   if (-not (Reset-Permission -Root $root)) {
-    Write-Warning "Not every permission could be reset.$(if ($core) { " If files cannot be opened, run: $base\help\troubleshooting - ownership.cmd" })"
+    Write-Warning "Not every permission could be reset.$(if ($hasCore) { " If files cannot be opened, run: $base\help\troubleshooting - ownership.cmd" })"
   }
   # By its time, the next start sees that this is done. What is in it is the folder of the last start, and stays.
   [IO.File]::AppendAllText("$root\.install-place", '')

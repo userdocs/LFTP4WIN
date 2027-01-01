@@ -165,8 +165,7 @@ try {
       $env:PATH = "$InstallDir\system\bin"
       $env:HOME = "$InstallDir\home"
       $env:SHELL = '/bin/bash'
-      # With this set, a login shell stays in the caller's folder, and the first
-      # start then deletes ../docs and ../README.md there.
+      # With this set, a login shell stays in the caller's folder.
       $env:CHERE_INVOKING = $null
       & "$InstallDir\system\bin\bash.exe" @BashArgs
       $script:bashExit = $LASTEXITCODE
