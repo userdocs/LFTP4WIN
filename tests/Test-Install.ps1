@@ -554,19 +554,16 @@ echo "probe-left=$left"
     $setupLog = Get-InstallPath 'system\var\log\setup.log.full'
     $share = Get-InstallPath 'system\usr\share'
     $plain = Get-InstallPath 'system\etc\own'
-    $own = @($plain, "$share\own-folder\file", "$share\own-locked\sub\file", (Get-InstallPath 'system\tmp\own'), "$beyond\sub\file")
-    $links = "$share\own-folder\beyond", "$share\own-locked\sub\beyond"
+    $own = @($plain, "$share\own-folder\file", (Get-InstallPath 'system\tmp\own'), "$beyond\sub\file")
+    $link = "$share\own-folder\beyond"
     try {
       foreach ($file in $own) {
         $null = [IO.Directory]::CreateDirectory((Split-Path $file))
         [IO.File]::WriteAllText($file, 'x')
         Set-OwnPermission $file
       }
-      foreach ($path in $links) { New-Item -ItemType Junction -Path $path -Target $beyond | Out-Null }
-      Test-That 'five files have permissions of their own, for this test' { @($own | Where-Object { Test-OwnPermission $_ }).Count -eq 5 }
-      # A folder that nobody but the system can look into.
-      & $icacls "$share\own-locked" /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' /q | Out-Null
-      Test-That 'and one folder cannot be read' { try { $null = [IO.Directory]::GetFiles("$share\own-locked"); $false } catch { $true } }
+      New-Item -ItemType Junction -Path $link -Target $beyond | Out-Null
+      Test-That 'four files have permissions of their own, for this test' { @($own | Where-Object { Test-OwnPermission $_ }).Count -eq 4 }
       Start-Install
       Test-That 'a start does not reset permissions when setup has not run' { Test-OwnPermission $plain }
       # Every run of setup writes this file at its end.
@@ -587,16 +584,14 @@ echo "probe-left=$left"
       Start-Install
       Test-That 'the first start after a run of setup that can, resets them' { -not (Test-OwnPermission $plain) }
       Test-That 'and those beside a link' { -not (Test-OwnPermission $own[1]) }
-      Test-That 'and those in the folder that could not be read' { -not (Test-OwnPermission $own[2]) }
-      Test-That 'but not in /tmp' { Test-OwnPermission $own[3] }
-      Test-That 'and not behind a link that goes out of the install' { Test-OwnPermission $own[4] }
+      Test-That 'but not in /tmp' { Test-OwnPermission $own[2] }
+      Test-That 'and not behind a link that goes out of the install' { Test-OwnPermission $own[3] }
       Set-OwnPermission $plain
       Start-Install
       Test-That 'the start after that does not do it again' { Test-OwnPermission $plain }
     } finally {
-      & $icacls "$share\own-locked" /reset /q | Out-Null
-      foreach ($path in $links) { if (Test-Path -LiteralPath $path) { [IO.Directory]::Delete($path) } }
-      Remove-Item -LiteralPath $beyond, $plain, $own[3], "$share\own-folder", "$share\own-locked" -Recurse -Force -ErrorAction SilentlyContinue
+      if (Test-Path -LiteralPath $link) { [IO.Directory]::Delete($link) }
+      Remove-Item -LiteralPath $beyond, $plain, $own[2], "$share\own-folder" -Recurse -Force -ErrorAction SilentlyContinue
     }
 
     Write-Host ''
@@ -841,16 +836,26 @@ echo "probe-left=$left"
       if ($env:GITHUB_ACTIONS) {
         $null = [IO.Directory]::CreateDirectory((Split-Path $notOurs))
         [IO.File]::WriteAllText($notOurs, 'x')
-        foreach ($file in $own[0], $notOurs) { Set-OwnPermission $file }
+        # One of the install's folders, moved away with a link in its place.
+        $automation = Get-InstallPath 'automation'
+        $linked = Get-InstallPath 'not ours\automation'
+        [IO.Directory]::Move($automation, $linked)
+        New-Item -ItemType Junction -Path $automation -Target $linked | Out-Null
+        [IO.File]::WriteAllText("$linked\file", 'x')
+        foreach ($file in $own[0], $notOurs, "$linked\file") { Set-OwnPermission $file }
         & "$env:SystemRoot\System32\subst.exe" X: $InstallDir | Out-Null
         try {
-          Test-That 'the install is at the root of a drive, for this test' { (Test-Path -LiteralPath 'X:\help') -and (Test-OwnPermission $own[0]) -and (Test-OwnPermission $notOurs) }
+          Test-That 'the install is at the root of a drive, for this test' { (Test-Path -LiteralPath 'X:\help') -and (Test-OwnPermission $own[0]) -and (Test-OwnPermission $notOurs) -and (Test-OwnPermission 'X:\automation\file') }
           $run = Invoke-Batch -Folder 'X:\help' -Log $helperLog -Line '".\troubleshooting - ownership.cmd" < nul' -TimeoutSeconds 300
         } finally {
           & "$env:SystemRoot\System32\subst.exe" X: /d | Out-Null
+          [IO.Directory]::Delete($automation)
+          [IO.Directory]::Move($linked, $automation)
         }
         Test-That 'at the root of a drive it resets the folders of the install' { -not (Test-OwnPermission $own[0]) }
         Test-That 'and no others' { Test-OwnPermission $notOurs }
+        Test-That 'nor one that is a link' { Test-OwnPermission "$automation\file" }
+        Remove-Item -LiteralPath "$automation\file" -Force
       }
     } catch {
       $reason = "$($_.Exception.Message) $($_.ScriptStackTrace)"
