@@ -383,9 +383,21 @@ try {
   $file = "$dir\system\etc\own"
   Set-Content -LiteralPath $file -Value 'x'
   Set-OwnPermission $file
-  Test-That 'settings: a file has permissions of its own, for this test' { Test-OwnPermission $file }
+  # A folder that cannot be looked into before its own permissions are reset, with a link below it. Here and not with a
+  # real start, because Cygwin lets what it starts as administrator look into every folder.
+  $locked = "$dir\system\usr\own-locked"
+  $beyond = Join-Path $work 'beyond'
+  $null = [IO.Directory]::CreateDirectory("$locked\sub"), [IO.Directory]::CreateDirectory($beyond)
+  foreach ($path in "$locked\sub\file", "$beyond\file") { Set-Content -LiteralPath $path -Value 'x'; Set-OwnPermission $path }
+  New-Item -ItemType Junction -Path "$locked\sub\beyond" -Target $beyond | Out-Null
+  Test-That 'settings: three files have permissions of their own, for this test' { (Test-OwnPermission $file) -and (Test-OwnPermission "$locked\sub\file") -and (Test-OwnPermission "$beyond\file") }
+  & "$env:SystemRoot\System32\icacls.exe" $locked /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' /q | Out-Null
+  Test-That 'settings: and one folder cannot be read' { try { $null = [IO.Directory]::GetFiles($locked); $false } catch { $true } }
   $run = Invoke-Case -Dir $dir -CoreUrl $skeleton
   Test-That 'settings: the installer resets them' { $run.Exit -eq 0 -and -not (Test-OwnPermission $file) }
+  Test-That 'settings: and those in the folder that could not be read' { -not (Test-OwnPermission "$locked\sub\file") }
+  Test-That 'settings: but not behind a link there' { Test-OwnPermission "$beyond\file" }
+  [IO.Directory]::Delete("$locked\sub\beyond")
   Set-OwnPermission $file
   # Nobody can sign the stand-in for Cygwin's setup, so this copy takes it as it is.
   $unsigned = Join-Path $work 'unsigned.txt'
