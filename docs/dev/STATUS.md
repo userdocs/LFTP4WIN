@@ -13,10 +13,26 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`.
 
 ## Current state
 
-- **Item in hand:** none.
+- **Item in hand:** item 8, documentation and closing the milestone, started by the owner on 2027-01-01. Phase 4: the proposals are being made. Nothing is written yet.
 - **Last completed:** item 7, removing what an install leaves outside, on 2027-01-01. It is on `modernise` in both repositories and not on `master`.
 - **Models:** the owner said on 2026-12-31 that nothing runs on Fable. The session runs on Opus and writes the code, and subagents follow the routing table in `CLAUDE.md`.
-- **Next:** item 8, documentation and closing the milestone, when the owner starts it.
+- **Next:** the owner chooses an approach for item 8.
+
+## Item 8: what was found, and the direction
+
+- **Phase 3, decided by the owner on 2027-01-01:**
+  - **Every wrong statement found is corrected, in both repositories**, older ones too. What is right is not rewritten, and ConEmu stays as it was set aside.
+  - **The gates `lock` and `actions` join the GitHub workflows.** They ran in none.
+  - **Taken along:** the missing quotes in the skeleton's `automation/6`; a check on GitHub that the skeleton's branch zip leaves the developer files out; the registry values of early test installs on the owner's PC, listed first and deleted only after a yes.
+- **Found by reading on 2027-01-01, nothing run.** Wrong, in the skeleton unless named:
+  - `docs/lftp-mirror-automation-using-task-scheduler.md` and `automation/readme.md`, line 25: an empty download folder means `/Download`. `lftpsync.sh` mirrors into `"$local_dir/"`, which is then `/`, the `system` folder.
+  - Installer's `README.md`: the updater asks two questions and always updates the skeleton (it asks three, and skips the skeleton by default); four settings are all there is; a reinstall resets everything; `apt-cyg` is installed and ready.
+  - `docs/updating.md`: replace WinSCP and KiTTY by hand (the next skeleton update puts the shipped ones back); tasks are never changed; `LFTP4WIN-update.cmd`, also in `docs/getting-started.md`.
+  - `docs/scripts.md` names three scripts that are not there. `docs/commands.md:71` names a wrong report path. `docs/functions.md` names three of nine extensions. `docs/introduction.md:11` says 100% self contained.
+  - The three help texts: the name of the Notepad++ starter, and that only programs under `system` are closed. `docs/help-how-to-use.md` ends with a warning that belongs to no file.
+  - **Missing** in the installer's `README.md`: what LFTP4WIN changes on a PC; the two helpers; the Cygwin user is the Windows account; the folder should be readable by its user only; an update of the skeleton replaces `LFTP4WIN-installer.cmd` with its settings; the updater does not use those settings. Elsewhere: all installs share one task; the ownership helper resets permissions.
+  - **For agents:** both `AGENTS.md`, both `CLAUDE.md` and both skills tell an agent to run the gates on the PC. They call the design the requirement without saying where items 4 to 7 left it (6.1, 6.4, 7.2, 7.3, 7.8).
+  - VSCode stays portable: the skeleton ships its `data` folder.
 
 ## Item 7: what was found, and the direction
 
