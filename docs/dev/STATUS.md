@@ -13,10 +13,10 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`.
 
 ## Current state
 
-- **Item in hand:** item 7, removing what an install leaves outside, started by the owner on 2027-01-01. Phase 5, begun on 2027-01-01: the trials are done, the tests were seen to fail, and the change is written.
+- **Item in hand:** item 7, removing what an install leaves outside, started by the owner on 2027-01-01. Phase 6: the change passes on GitHub, the reviews are in, and the findings are with the owner.
 - **Last completed:** item 6, permissions and moving the folder, on 2027-01-01. It is on `modernise` in both repositories and not on `master`.
 - **Models:** the owner said on 2026-12-31 that nothing runs on Fable. The session runs on Opus and writes the code, and subagents follow the routing table in `CLAUDE.md`.
-- **Next:** the change seen to pass on GitHub, then the review (phase 6).
+- **Next:** the owner decides what is fixed.
 
 ## Item 7: what was found, and the direction
 
@@ -31,10 +31,22 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`.
   - The plan of December: a `.ps1` in `system` and two callers. It compares text, so a link or a drive root goes wrong, and it forces everything.
   - **To try on GitHub first:** an ONLOGON task for a user who is no administrator, for their own account only, with `schtasks /RU`, `/XML` and the COM interface; the path Windows gives for a program started through `subst` or a junction, and for one that runs as administrator; a copied `ping.exe`.
 - **Shown on GitHub on 2027-01-01, and built that way:**
-  - **ONLOGON without administrator rights:** `schtasks /SC ONLOGON` is refused in every form, because it makes a task for the logon of any user. A task that names the user is allowed, from a file (`/XML`) or through COM. The extension writes that file to `/tmp` and deletes it again.
+  - **ONLOGON without administrator rights:** `schtasks /SC ONLOGON` is refused in every form, because it makes a task for the logon of any user. A task that names the user is allowed, from a file (`/XML`) or through COM. The extension writes that file to `/tmp` and deletes it again. It holds the path as numbers, because `schtasks` garbles an accent in such a file.
   - Windows gives the path a program was started by, with the junction or the `subst` letter in it. The marker is found through both.
   - A process with its administrator group switched off by `runas /trustlevel:0x20000` still sees the path of an administrator's program and can close it, so that trial does not show what a real standard user sees. The helper therefore names programs whose path Windows does not give.
   - `CloseMainWindow` works on the runner: a window can refuse to close, and then stays.
+- **Phase 6, findings of 2027-01-01. The owner has not decided yet, and nothing of it is fixed:**
+  1. WinSCP is closed and the editor left open with "Save your work". WinSCP uploads what is saved there only while it runs, and deletes its copy at the next start (`WinSCP.ini`), so that edit is lost. Nor does the question name WinSCP's own editor. Proposed: change nothing while an editor of this folder is open.
+  2. Notepad++ closes without asking and keeps unsaved text inside the install (`isSnapshotMode`). The help texts say it stays open, and "remove from this pc" says to delete the folder.
+  3. `system\scripts\queue\runjobs.sh` holds the password of a queued job too, and stays after a forced stop.
+  4. A password file that cannot be deleted stops the rest: the registry values stay.
+  5. Started in this folder's own ConEmu or mintty, the helper closes itself half way.
+  6. "Nothing of this folder is left in Windows" and "is running" say too much: a value or task of an older place or drive letter, a program in `downloads`.
+  7. An editor of another signed-in user is forced to close.
+  8. Started as another administrator, the user's own registry value stays. A network folder (`\??\UNC\`) is never matched.
+  9. The reset of "lftpsync setup" says there is no task when Windows only refused to show it.
+  10. Tests: not tried are a start without administrator rights, programs that start others, and the question for WinSCP alone. The new stage should run only where the sync stage does, and should not empty `setup` or delete a folder beside the install that it did not make.
+  - Not confirmed: closing ConEmu while a queued download runs may drop that job from the queue. The cross of the window should do the same today.
 - **Found by reading on 2027-01-01, nothing run:**
   - Our own code leaves three things outside: the `Installations` value, written again at each start; `setup\rootdir` from installs made before item 1, which their updaters still write; and the task, when the user makes one.
   - Today's helper names eight programs and misses `lftp`, `mintty`, VSCode and the rest of ConEmu. The help texts show a list of ten, with `lftp` and `curl`, that the file does not have.
@@ -213,6 +225,7 @@ Found in phase 2, on 2026-12-31. **Tried** means it was run, the rest was read.
 
 ## Latest verification
 
+- 2027-01-01, item 7 before the fixes of its review, on GitHub. Here (`4933e2b`, with skeleton `d838207`): `install`, `compat` (90 of 90), `features` (124 of 124), `download` (34 of 34 in each PowerShell) and `outside` pass. Skeleton (`d838207`): `install` (247 of 247) and `compat` (90 of 90) pass.
 - 2027-01-01, item 6 as finished, on GitHub. Here (`12eeeb0`): `install` (220 of 220), `compat` (90 of 90), `features` (124 of 124), `download` (34 of 34 in each PowerShell) and `outside` pass. Skeleton (`e6c134d`): `install` and `compat` pass with the same counts. The install is made in a folder with a space, brackets, a quote and an accent in its name, moved to another such name and back, with a real Windows task. Each new check for a fault in the code failed before its fix. No workflow file changed. `lock` was not run: it is in no workflow.
 - 2027-01-01, item 5 as finished, on GitHub. Here: `install` (157 of 157), `compat` (87 of 87), `features` (118 of 118), `download` (34 of 34 in each PowerShell) and `outside` pass. Skeleton: `install` and `compat` pass with the same counts. Each new check for a fault in the code failed before its fix. No workflow file changed. `lock` was not run: it is in no workflow.
 - 2027-01-01, item 4 as finished, on GitHub, the first item tested there. Here (`aff69c1`): `install` (74 of 74), `compat` (80 of 80), `features` (108 of 108), `download` (34 of 34 in each PowerShell) and `outside` pass. Skeleton (`d407042`, with that installer): `install` and `compat` pass with the same counts. The install is made in a folder with a space and an accent in its name, and the older install is moved to one with an accent. Each new check for a fault in the code failed before its fix. No workflow file changed. `lock` was not run: it is in no workflow.
