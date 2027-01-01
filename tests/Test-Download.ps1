@@ -91,7 +91,8 @@ try {
   )
   foreach ($server in $servers) {
     Test-That "refused: $($server[0])" {
-      foreach ($address in $server | Select-Object -Skip 2) {
+      # Each a few times, because a server that refused twice and then did not answer is judged by the last.
+      foreach ($address in @($server | Select-Object -Skip 2) * 3) {
         [IO.File]::WriteAllText($target, 'from before')
         $refusal = Get-Refusal { Save-Download -Uri $address -Destination $target }
         if ($refusal -match $server[1]) { break }

@@ -465,6 +465,7 @@ try {
     $noShell = @{ ProgramFiles = "$work\none"; LOCALAPPDATA = "$work\none" }
     $dir = New-Case -Folder 'no-shell' -NoWindowsPowerShell
     $run = Invoke-Case -Dir $dir -CoreUrl $skeleton -Environment $noShell
+    if ($run.Text -notmatch 'PowerShell was not found') { Write-Host $run.Text }
     Test-That 'without any PowerShell: says so and fails' { $run.Exit -eq 1 -and $run.Text -match 'PowerShell was not found' -and -not $run.Setup }
 
     # -----------------------------------------------------------------------
@@ -483,6 +484,7 @@ try {
       $file = "$dir\LFTP4WIN-updater.cmd"
       Copy-Replaced -Source $file -Destination "$dir\no-shell.cmd" -Old 'v1.0\powershell.exe' -New 'v1.0\gone.exe'
       $blind = Invoke-Case -Dir $dir -File 'no-shell.cmd' -InputFile $answers -Environment @{ ProgramFiles = "$work\none"; LOCALAPPDATA = "$work\none" }
+      if ($blind.Text -notmatch 'PowerShell was not found') { Write-Host $blind.Text }
       $blind.Exit -eq 1 -and $blind.Text -match 'PowerShell was not found' -and $blind.Text -notmatch 'not signed' -and -not $blind.Setup
     }
     Add-Planted -Dir $dir -Batch 'timeout', 'curl'
