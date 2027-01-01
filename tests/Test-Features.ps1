@@ -511,6 +511,9 @@ try {
     $fetched = @($run.Calls | Where-Object { $_ -like 'curl*' })
     Test-That 'updater: does not run a setup program that Cygwin did not sign' { $run.Exit -eq 1 -and $fetched -and -not $run.Setup }
     Test-That 'updater: says why, and deletes it' { $run.Text -match 'not signed' -and -not (Get-ChildItem -LiteralPath "$dir\system\tmp" -Filter 'setup*') }
+    # cmd gives the value of a variable with this name in place of the exit code.
+    $steered = Invoke-Case -Dir $dir -File 'LFTP4WIN-updater.cmd' -InputFile $answers -Environment @{ ERRORLEVEL = '0' }
+    Test-That 'updater: nor when a variable outside says that all is well' { $steered.Exit -eq 1 -and $steered.Text -match 'not signed' -and -not $steered.Setup }
     Test-That 'updater: does not say so when it could not look' {
       $file = "$dir\LFTP4WIN-updater.cmd"
       Copy-Replaced -Source $file -Destination "$dir\no-shell.cmd" -Old 'v1.0\powershell.exe' -New 'v1.0\gone.exe'

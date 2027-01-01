@@ -208,7 +208,7 @@ try {
   }
 
   # Runs the probe the way $Line starts it, and checks the environment that it finds there. It is started from
-  # system\tmp: a login shell that stays in the caller's folder deletes ../docs and ../README.md at a first start.
+  # system\tmp, because a login shell can stay in the caller's folder.
   $entryProbe = @'
 cd /etc
 rm -f entry-new entry-link entry-script
@@ -477,7 +477,7 @@ echo "probe-left=$left"
     # The user's own .bash_profile goes to a folder of theirs. What is in that folder and beside it is theirs too.
     $theirs = Join-Path $tempRoot "lftp4win-theirs-$runId"
     $site = Join-Path $theirs 'site'
-    $null = New-Item -ItemType Directory -Path $site, "$theirs\docs", (Get-InstallPath 'docs')
+    foreach ($folder in $site, "$theirs\docs", (Get-InstallPath 'docs')) { $null = [IO.Directory]::CreateDirectory($folder) }
     $theirFiles = @('.gitattributes', 'README.md', 'LICENSE.txt' | ForEach-Object { "$site\$_"; "$theirs\$_" }) + "$theirs\docs\mine.txt"
     foreach ($file in $theirFiles) { [IO.File]::WriteAllText($file, 'mine') }
     # What an update leaves in the install itself.
@@ -503,15 +503,22 @@ echo "probe-left=$left"
     $lost | ForEach-Object { Write-Host "       gone: $_" }
     Test-That 'a start deletes nothing outside the install, wherever the user''s own files for bash go' { $said -match 'went=there' -and -not $lost }
     Test-That 'and still what an update leaves in the install' { -not (Test-Path -LiteralPath (Get-InstallPath 'docs')) -and -not (Test-Path -LiteralPath (Get-InstallPath 'README.md')) }
+    # When system is a link to another place, Cygwin names that place, and what is beside it is not the install's.
+    $env:TEST_FOLDER = "$theirs\system".Replace('\', '/')
+    $null = Invoke-InstalledBash '-lc', 'cygpath() { if [[ "$*" == "-m /" ]]; then echo "$TEST_FOLDER"; else command cygpath "$@"; fi; }; source /.core-cleanup'
+    Remove-Item -LiteralPath Env:TEST_FOLDER
+    Test-That 'nor beside the place that system is a link to' { $script:bashExit -eq 0 -and -not ($theirFiles | Where-Object { -not (Test-Path -LiteralPath $_) }) }
     Remove-Item -LiteralPath $theirs -Recurse -Force -ErrorAction SilentlyContinue
     Test-That 'an apt-cyg that is another file is not kept' {
       $said -match 'apt-cyg could not be downloaded' -and -not (Get-ChildItem -LiteralPath (Split-Path $aptCyg) -Force)
     }
     # The sync gives lftp what is in its settings, also when that is nothing. The documents say what comes of it.
-    $lftpSaid = @(Invoke-InstalledBash '-lc', 'printf ''set mirror:parallel-transfer-count \x22\x22\nset mirror:use-pget-n \x22\x22\nset -a\nquit\n'' | timeout 20 lftp 2>&1 | grep -E ''^set mirror:(parallel-transfer-count|use-pget-n) ''')
+    # The 0 after it shows that lftp got these lines at all.
+    $lftpSaid = @(Invoke-InstalledBash '-lc', 'printf ''set mirror:parallel-transfer-count \x22\x22\nset mirror:use-pget-n \x22\x22\nset -a\nset mirror:parallel-transfer-count 0\nset mirror:use-pget-n 0\nset -a\nquit\n'' | timeout 20 lftp 2>&1 | grep -E ''^set mirror:(parallel-transfer-count|use-pget-n) ''')
     $lftpConf = @([IO.File]::ReadAllLines((Get-InstallPath 'system\etc\lftp.conf')) -match '^set mirror:(parallel-transfer-count|use-pget-n) ')
+    $lftpZero = 'set mirror:parallel-transfer-count 0', 'set mirror:use-pget-n 0'
     $lftpSaid | ForEach-Object { Write-Host "       $_" }
-    Test-That 'an empty setting of the sync leaves lftp.conf as it is' { $lftpConf.Count -eq 2 -and (($lftpSaid | Sort-Object) -join "`n") -ceq (($lftpConf | Sort-Object) -join "`n") }
+    Test-That 'an empty setting of the sync leaves lftp.conf as it is, and 0 does not' { $lftpConf.Count -eq 2 -and ($lftpSaid -join "`n") -ceq ((@($lftpConf | Sort-Object) + $lftpZero) -join "`n") }
     Test-That 'a skeleton that is not there changes nothing' {
       $said -match 'LFTP4WIN CORE could not be downloaded' -and (Test-Path -LiteralPath (Get-InstallPath 'system\etc\lftp.conf')) -and -not (Get-ChildItem -LiteralPath $InstallDir -Filter 'lftp4win_core.zip' -Recurse)
     }
