@@ -50,6 +50,8 @@ Note: If the install was not complete because your firewall blocks parts of the 
 
 If Cygwin ever changes its key, the installer and the updater stop and say so. Get the newest installer from here and run it again.
 
+Update Cygwin with `LFTP4WIN-updater.cmd`, and not by starting Cygwin's setup program yourself: without the right options it does not know which folder is meant.
+
 An updater from before this version does not check Cygwin's setup program. To get the new one, run the new installer in the same folder. That resets the files that came with `LFTP4WIN-CORE`, so keep a copy of what you changed in them.
 
 ## Post Installation

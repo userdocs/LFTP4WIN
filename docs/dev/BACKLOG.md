@@ -83,22 +83,17 @@ The owner set this on 2026-12-30. The work is the installer, how it unpacks the 
   - **Known traps:** measured on 2026-12-28: with `db_home: env` and `HOME` not set, home becomes the Windows profile. Since the path itself is written, only what runs `portable-init.sh` must set `HOME`, because that value is what gets written. `db_home: /home` gives the wrong folder on an older install's mount table. Found on 2027-01-01: `db_home: env` gives the wrong home when the path has an accent, so the path itself is written at every start. The ledger has the details.
   - **The WinSCP layer:** the user name changes, so phase 2 finds every place the layer reads it or the home folder. A search on 2026-12-30 found such reads in `winscp_lftpsync_setup.WinSCPextension.sh` and `system/scripts/functions.sh`; they were not read through.
 
-- [ ] **5. One start-up file**
-  - **Goal:** one file in the skeleton sets the environment and writes the mount table: two lines, root mounted `noacl`, rewritten at every start so that a moved folder works. Every batch file that starts a program from `system\` calls it. The installer's generated launcher and updater call it too, and fall back to setting `PATH` and `HOME` when it is missing. The installer's own Cygwin calls use the same environment. Symlinks are made in the form that survives a copy (`CYGWIN=winsymlinks:sys`). Variables set outside (`HOME`, `CYGWIN`, `XDG_*`, `LFTP_HOME`, `CURL_HOME`, `BASH_ENV`, `ENV`, a `PATH` entry) do not steer it.
-  - **Already decided:** design 6.2, 6.4, 7.2, 7.3 and 7.6.
+- [ ] **5. The environment of an install**
+  - **Goal:** the Cygwin environment is complete when the installer ends. The installer writes the whole mount table once, naming no folder, and the skeleton ships the same file; `system/.core-cleanup` puts it right in installs whose older launcher writes one of its own. The launchers, the installer and `system/etc/bash.bashrc` see to it that variables set outside (`HOME`, `CYGWIN`, `XDG_*`, `LFTP_HOME`, `CURL_HOME`, `BASH_ENV`, `ENV`, a `PATH` entry) do not steer the programs, and symlinks are made in the form that survives a copy (`CYGWIN=winsymlinks:sys`).
+  - **Already decided:** the owner chose on 2027-01-01 to streamline what is there, with no new file. That replaces design 6.4, 7.2 and 7.3, which asked for one start-up file that every batch file calls and that rewrites the table. Design 6.2 and 7.6 stand, but for `/tmp`, which keeps permissions of its own.
   - **Repositories:** both.
-  - **Done when:** `install` and `compat` pass, with checks for the mount, the environment inside, every entry point calling the file, a second start while one is running, and a start with nothing set outside, as Task Scheduler does.
-  - **Earlier proposal:** plan tasks 4 and 5.
-  - **Known traps:**
+  - **Done when:** `install` and `compat` pass, with checks for the mounts, the environment that each launcher and the scheduled sync end with, a second start while one is running, and a start with nothing set outside, as Task Scheduler does.
+  - **Earlier proposal:** plan tasks 4 and 5, not followed.
+  - **Left as it is:** `system/scripts/lftpsync.cmd` and `help\start - vscode.cmd`. ConEmu itself and VSCode still see what is set in Windows; the shells in them do not.
+  - **Known traps**, for later items too:
     - `system/.core-cleanup` writes `nsswitch.conf` with the home folder in it at every start, since item 4. `portable-init.sh` has the same lines, for installs without the skeleton or with an older one, and the installer writes the file once in PowerShell. Keep them equal.
-    - The updater in installs already in use writes no `fstab`: after a start from `Double Click Me` and a move of the folder, it would run with the stale root line (found by reading, 2026-12-31).
-    - A root line that names the old place must be gone before any Cygwin program runs in a moved folder: with a stale line, `/etc` and `/tmp` are not found.
-    - A path in the mount table needs `\040` for a space and UTF-8 for an accent. Written from `cmd`, it depends on the console's code page.
     - Windows `curl` reads `%HOME%\.curlrc`, and the skeleton's `home\.curlrc` holds `--insecure`. The installer uses no `curl`. The files it writes call Cygwin's with `-q`, which skips that file.
     - With `PATH` holding only Cygwin's `bin`, a bare `timeout` runs Cygwin's. The updaters in use have one. The one written since item 3 names Windows' own by its full path.
-    - `winscp_terminal.WinSCPextension.sh` and `winscp_terminal_quick.WinSCPextension.sh` run `"${SHELL}"`.
-    - **The WinSCP layer:** one entry point, `system/scripts/lftpsync.cmd`, is in the layer, so making it call the start-up file needs the owner's yes in phase 3. No extension is edited. The environment the extensions get from WinSCP must hold what it holds today.
-    - `ConEmu.xml` is left out of updates, so its own `HOME` and `PATH` lines stay as they are on installs in use.
 
 - [ ] **6. Permissions, and moving the folder**
   - **Goal:** after the first start, nothing in the install has permissions of its own: they are reset to inherit once Cygwin setup has run, and not again at every start. The folder can be renamed or moved, including to a name with a space, brackets and an accent, and still works. `help/troubleshooting - ownership.cmd` works on a folder with a space in its name.
@@ -106,7 +101,7 @@ The owner set this on 2026-12-30. The work is the installer, how it unpacks the 
   - **Repositories:** both.
   - **Done when:** `install` and `compat` pass, with checks that no item has its own permissions, that the reset runs once, and that lftp, home and root are right after a rename.
   - **Earlier proposal:** plan task 6.
-  - **Known traps:** installs in use run `system/.core-cleanup` at every start with their old mount table, so it cannot assume `noacl`. Measured: the reset takes about six seconds on a fresh install. `tests/Test-Compat.ps1` always tells the old updater not to update Cygwin, though its default is to do so, so it does not show what a Cygwin update does to the permissions of an install in use.
+  - **Known traps:** installs in use run `system/.core-cleanup` at every start with their old mount table, so it cannot assume `noacl`. `/tmp` is mounted with permissions of its own since item 5, because programs such as tmux need to lock others out there: leave `system/tmp` out of the reset and of the check. A `mkdir -m 700` fails on a `noacl` mount, a `chmod` does not. Measured: the reset takes about six seconds on a fresh install. `tests/Test-Compat.ps1` always tells the old updater not to update Cygwin, though its default is to do so, so it does not show what a Cygwin update does to the permissions of an install in use.
 
 - [ ] **7. Removing what an install leaves outside**
   - **Goal:** a helper in `help` removes the registry value and the `lftpsync` scheduled task that belong to this folder, and no other install's. `help/remove usb.cmd` closes only programs that run from this folder. The WinSCP extension finds `schtasks` without a fixed `C:` drive.
@@ -157,10 +152,10 @@ Not in the order above, and no agent starts it. The owner said on 2026-12-30: "l
     - Eleven WinSCP extensions have a `TERMINAL` option whose value is used in their `@command` line. In four it is a checkbox with only ConEmu as the other choice, so the option cannot simply go. `winscp_iperf3.WinSCPextension.sh` also has a branch of its own for ConEmu.
     - `system/scripts/functions.sh` clears sockets from `/tmp` when no `conemu-cyg-64` process is left. Without ConEmu that test is always true.
     - `system/.core-cleanup` already names two old ConEmu files, and `system/.core-update-excludes` names `ConEmu.xml`.
-    - `Double Click Me - WinSCP Startup.cmd` writes a comment naming `LFTP4WIN-conemu.cmd` into `fstab` at every start, and `system/etc/fstab` holds the same comment.
+    - Until item 5, `fstab` had a comment naming `LFTP4WIN-conemu.cmd`.
     - The docsify site in `docs/` and the readme files in `automation`, `downloads`, `help`, `home` and `keys` describe ConEmu as the terminal.
     - Never run `system/scripts/lftpsync.sh` or `help/remove usb.cmd` to probe.
-  - **What it changes for other items:** item 5 has three fewer entry points to change and loses its `ConEmu.xml` trap on new installs. Item 7 has one fewer program for `help/remove usb.cmd` to close. The manual check in design 9 has one fewer program.
+  - **What it changes for other items:** item 7 has one fewer program for `help/remove usb.cmd` to close. The manual check in design 9 has one fewer program.
 
 ## Loose ends
 
@@ -169,7 +164,10 @@ Found while reading the code on 2026-12-28. None is an item yet. Fold one into t
 - The installer, and the `portable-init.sh` it writes, have the skeleton's `master.zip` URL fixed in them. Only the installer's copy can be overridden so far. Item 9 covers it.
 - The updater downloads a new `LFTP4WIN-installer.cmd` but never runs it, so the three generated files stay as they were at install time. Item 10 covers it.
 - The package list is in two places and differs: the skeleton's `system/.core-update-requirements` has `gnupg2`, `unzip`, `libjansson-devel`, `libjansson4` and `libiconv`, which the installer's `CYGWIN_PACKAGES` lacks. Item 11 covers it.
-- The start-up block (`fstab`, `portable-init.sh`, `kageant`) is written by the installer and repeated in the skeleton's `Double Click Me - WinSCP Startup.cmd`. Item 5 covers it.
+- The start-up block (the environment, `portable-init.sh`, `kageant`) is written by the installer and repeated in the skeleton's `Double Click Me - WinSCP Startup.cmd`. The install test compares the list of variables in them. Item 10 covers the rest.
+- On a PC with more than one user, whoever can read the install folder can read the socket of `ssh-pageant` in `system\tmp` while a shell is open, and the `.ppk` files in `keys`. Shown on 2027-01-01 for the socket, also with the mount table from before item 5. Item 8 should say in `README.md` that the folder must then be one only its user can read.
+- An install from before item 1 has its folder in the registry. Cygwin's setup, started by hand without `--root`, finds the folder there, reads its `fstab` and should then offer `\` (found by reading, 2027-01-01). Nothing of ours starts it that way. Item 7 removes the value.
+- `apt-cyg` ends with "You must install wget, tar, gawk and libiconv" in a fresh install on GitHub, with the old mount table too (2027-01-01). `libiconv` is not in `CYGWIN_PACKAGES`. Item 11 covers it.
 - `system/.core-update-excludes` names every path under `LFTP4WIN-CORE-master/`, so it only fits the `master` zip.
 - `README.md` says the terminal is ConEmu when the default is mintty. That belongs to the item under "Set aside by the owner".
 - `tests/Test-Compat.ps1` tests the update of the skeleton with the updater of an old install. It does not update Cygwin itself. `tests/Test-Install.ps1` does, with the updater of the installer under test.
