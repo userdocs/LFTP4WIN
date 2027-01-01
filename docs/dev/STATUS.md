@@ -13,10 +13,25 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`.
 
 ## Current state
 
-- **Item in hand:** none.
+- **Item in hand:** item 6, permissions and moving the folder, started by the owner on 2027-01-01. Phase 3: one question is open. No code is written.
 - **Last completed:** item 5, the environment of an install, on 2027-01-01. It is on `modernise` in both repositories and not on `master`.
 - **Models:** the owner said on 2026-12-31 that nothing runs on Fable. The session runs on Opus and writes the code, and subagents follow the routing table in `CLAUDE.md`.
-- **Next:** item 6, permissions and moving the folder, when the owner says so.
+- **Next:** the owner's answer on `winscp_lftpsync_setup.WinSCPextension.sh`, then the proposals of phase 4.
+
+## Item 6: what was found, and the direction
+
+- **The owner's words of 2027-01-01, asked about the paths that go stale after a move:** "all these paths should be relative to the location of the folder?" So every path to something in the install is relative to it where that is possible.
+- **Open:** whether `winscp_lftpsync_setup.WinSCPextension.sh`, in the WinSCP layer, may be changed to store a download folder inside the install as a relative path. Until there is a yes, it is not touched.
+- **Found by reading on 2027-01-01, nothing run:**
+  - Cygwin's setup gives every file it writes permissions of its own, with inheritance off (`win32.cc`, `SE_DACL_PROTECTED`). No option stops it, and with `--root` it does not read `fstab`. So a reset has to follow it.
+  - After the installer's setup, what runs is on `noacl`. So the installer can reset before the first start, with no marker. The updater runs setup again. Installs in use are reached by `system/.core-cleanup` only, which runs at every start and so needs a marker. Whether setup always writes `installed.db` anew is not known.
+  - `icacls /t` on `system` takes `system\tmp` with it. Whether it stays out of what a junction points to is not known.
+  - **The updater stops in a folder with `)` in its name:** three `echo` lines inside blocks print the path unquoted. The updaters in use have that too and are never replaced.
+  - `help/troubleshooting - ownership.cmd` quotes the path twice. `help/troubleshooting - ownership - recycle bin.cmd` takes over everything in `C:\$Recycle.Bin`, outside the install, and does not check that it got there.
+  - Right after a move, or put right by the next start from a launcher: `fstab`, `nsswitch.conf`, `setup.rc`, setup's own links.
+  - Not right after a move: the `lftpsync` task, which Windows keeps with a full path; `local_dir` in `system/scripts/lftpsync-config.sh`; jobs still in the queue; recent files of Notepad++, WinSCP and VSCode.
+  - `lftpsync.sh` should run with `home` as its current folder, because ConEmu's task opens there, so `../downloads` should work as its `local_dir`.
+  - No test has a `)` in a folder name, moves a new install, or looks at the permissions of the whole tree.
 
 ## Item 5: what was found, and the direction
 
