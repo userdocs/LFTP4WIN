@@ -30,7 +30,7 @@
 
 .PARAMETER InstallDir
   An empty or missing folder to install into. Defaults to a new temp folder, with
-  spaces in its name.
+  spaces and brackets in its name.
 
 .PARAMETER Keep
   Keep the install folder when every check passes. It is always kept when a
@@ -71,8 +71,8 @@ $outsideBefore = $null
 $installRoots = @()
 
 try {
-  # With a space and an accent, as in the name of many a Windows user.
-  if (-not $InstallDir) { $InstallDir = Join-Path $tempRoot "lftp4win t$([char]0xE9)st $runId" }
+  # With a space and an accent, as in the name of many a Windows user, and brackets, as Windows names a second copy.
+  if (-not $InstallDir) { $InstallDir = Join-Path $tempRoot "lftp4win (2) [x] t$([char]0xE9)st $runId" }
   $InstallDir = New-InstallFolder -Path $InstallDir
 
   # Taken with the lock held, so that no other install test is in it.
@@ -258,6 +258,28 @@ echo "probe-left=$left"
     Remove-Item -LiteralPath $log -ErrorAction SilentlyContinue
   }
 
+  function Test-NoOwnPermission {
+    param([string]$When)
+    $own = @(Get-OwnPermissionItem -InstallDir $InstallDir)
+    $own | Select-Object -First 8 | ForEach-Object { Write-Host "       $_" }
+    Test-That "${When}: nothing in the install has permissions of its own ($($own.Count))" { -not $own.Count }
+  }
+
+  # The Windows task of the sync, or nothing. Asked for this way because schtasks loses accents.
+  function Get-SyncTask {
+    $service = New-Object -ComObject Schedule.Service
+    $service.Connect()
+    foreach ($task in $service.GetFolder('\').GetTasks(1)) { if ($task.Name -eq 'lftpsync') { $task.Xml } }
+  }
+  function Get-SyncTaskPath { ([xml](Get-SyncTask)).Task.Actions.Exec.Command }
+  function Get-SyncTaskRest { (Get-SyncTask) -replace '<Command>[^<]*</Command>' }
+
+  # Starts the install as its launchers do, up to the window they open.
+  function Start-Install {
+    $script:startText = @(Invoke-InstalledBash '-li', (Get-InstallPath 'system\portable-init.sh')) -join "`n"
+    Write-Host ($script:startText.Trim() -replace '(?m)^', '       ')
+  }
+
   Write-Host ''
   Write-Host '== Installer'
   Test-That 'installer exits 0' { $installExit -eq 0 }
@@ -283,19 +305,7 @@ echo "probe-left=$left"
   $links = @(Get-ChildItem -LiteralPath $InstallDir -Recurse -Force -Attributes ReparsePoint)
   $links | Select-Object -First 5 | ForEach-Object { Write-Host "       $($_.FullName)" }
   Test-That 'every link is one that survives a copy' { -not $links.Count }
-
-  function Show-Own {
-    param([string]$When)
-    $clock = [Diagnostics.Stopwatch]::StartNew()
-    $own = @(Get-OwnPermissionItem -InstallDir $InstallDir)
-    Write-Host ("TRIAL {0}: {1} with permissions of their own, looked at in {2:n1} s" -f $When, $own.Count, $clock.Elapsed.TotalSeconds)
-    $own | Group-Object { ($_ -split '\\')[1..2] -join '\' } | Sort-Object Count -Descending | Select-Object -First 14 | ForEach-Object { Write-Host "TRIAL    $($_.Count) $($_.Name)" }
-    foreach ($file in 'var\log\setup.log.full', 'var\log\setup.log', 'etc\setup\installed.db', 'etc\setup\setup.rc', 'etc\setup\timestamp') {
-      $there = Get-Item -LiteralPath (Get-InstallPath "system\$file") -Force -ErrorAction SilentlyContinue
-      Write-Host "TRIAL    $file $(if ($there) { $there.LastWriteTimeUtc.ToString('HH:mm:ss.fff') } else { 'is not there' })"
-    }
-  }
-  Show-Own 'as installed'
+  Test-NoOwnPermission -When 'as installed'
 
   Write-Host ''
   Write-Host '== Files the installer generates'
@@ -377,6 +387,7 @@ echo "probe-left=$left"
     '.gitattributes'
     'README.md'
     'LICENSE.txt'
+    'help\troubleshooting - ownership - recycle bin.cmd'
     'docs'
     'system\.pkg-cache'
     'system\Cygwin.bat'
@@ -523,9 +534,44 @@ echo "probe-left=$left"
     $said | ForEach-Object { Write-Host "       $_" }
     Test-That 'a shell in a shell keeps what the user set in ~/.bash_profile' { $said -ccontains 'kept=/mine /mine winsymlinks:sys disable_pcon' }
 
-    Show-Own 'after many starts'
-    Invoke-InstalledBash '-lc', 'ls -lad /* /.[!.]*; PS="$(cygpath -S)/icacls.exe"; for i in 1 2; do time for item in /* /.[!.]*; do [[ $item == /proc || $item == /cygdrive || $item == /tmp ]] && continue; t=; [[ -d $item ]] && t=/t; "$PS" "$(cygpath -w "$item")" /reset $t /l /c /q > /dev/null || echo "fails $item"; done; done; cygpath -F 38; ls -la "$(cygpath -S)/WindowsPowerShell/v1.0/powershell.exe"' 2>&1 | ForEach-Object { Write-Host "TRIAL  $_" }
-    Show-Own 'after a reset from bash'
+    Write-Host ''
+    Write-Host '== Permissions'
+    $placeFile = Get-InstallPath 'system\.install-place'
+    Test-NoOwnPermission -When 'after these starts'
+    Test-That 'the install knows where it is' { [IO.File]::ReadAllText($placeFile) -eq "$(Get-OutsideRealPath -Path $InstallDir)\system" }
+    $icacls = "$env:SystemRoot\System32\icacls.exe"
+    $beyond = Join-Path $tempRoot "lftp4win-beyond-$runId"
+    $setupLog = Get-InstallPath 'system\var\log\setup.log.full'
+    $own = [ordered]@{ plain = Get-InstallPath 'system\etc\own'; beside = Get-InstallPath 'system\usr\share\own-folder\file'; private = Get-InstallPath 'system\tmp\own'; beyond = "$beyond\sub\file" }
+    function Get-Protected {
+      param([string]$Name)
+      (New-Object Security.AccessControl.FileSecurity $own[$Name], 'Access').AreAccessRulesProtected
+    }
+    try {
+      foreach ($file in $own.Values) {
+        $null = [IO.Directory]::CreateDirectory((Split-Path $file))
+        [IO.File]::WriteAllText($file, 'x')
+        & $icacls $file /inheritance:d /q | Out-Null
+      }
+      New-Item -ItemType Junction -Path (Get-InstallPath 'system\usr\share\own-folder\beyond') -Target $beyond | Out-Null
+      Test-That 'four files have permissions of their own, for this test' { @($own.Keys | Where-Object { Get-Protected $_ }).Count -eq 4 }
+      Start-Install
+      Test-That 'a start does not reset permissions when setup has not run' { Get-Protected 'plain' }
+      # Every run of setup writes this file at its end.
+      [IO.File]::SetLastWriteTimeUtc($setupLog, [DateTime]::UtcNow)
+      Start-Install
+      Test-That 'the first start after a run of setup resets them' { -not (Get-Protected 'plain') }
+      Test-That 'and those beside a link' { -not (Get-Protected 'beside') }
+      Test-That 'but not behind a link that goes out of the install' { Get-Protected 'beyond' }
+      Test-That 'and not in /tmp' { Get-Protected 'private' }
+      & $icacls $own.plain /inheritance:d /q | Out-Null
+      Start-Install
+      Test-That 'the start after that does not do it again' { Get-Protected 'plain' }
+    } finally {
+      $link = Get-InstallPath 'system\usr\share\own-folder\beyond'
+      if (Test-Path -LiteralPath $link) { [IO.Directory]::Delete($link) }
+      Remove-Item -LiteralPath $beyond, $own.plain, $own.private, (Get-InstallPath 'system\usr\share\own-folder') -Recurse -Force -ErrorAction SilentlyContinue
+    }
 
     Write-Host ''
     Write-Host '== Updater'
@@ -561,12 +607,144 @@ echo "probe-left=$left"
     $lftpVersion = (Invoke-InstalledBash '-lc', 'lftp --version') -join "`n"
     Test-That 'lftp runs after the update' { $lftpVersion -match 'LFTP' }
     Test-Account -When 'after the update'
-    Show-Own 'after the update'
     if ($update.Exit -ne 0) { ($update.Text -split '\r?\n') | Select-Object -Last 25 | ForEach-Object { Write-Host "       $_" } }
     Remove-Item -LiteralPath $answers, $updateLog -ErrorAction SilentlyContinue
     # The updater also fetches the installer from GitHub.
     [IO.File]::WriteAllBytes($init, $initBytes)
     Copy-Item -LiteralPath $InstallerPath -Destination (Get-InstallPath 'LFTP4WIN-installer.cmd') -Force
+
+    Start-Install
+    Test-NoOwnPermission -When 'after the update and a start'
+
+    Write-Host ''
+    Write-Host '== The scheduled sync, and moving the folder'
+    # The task is a real one on a runner of GitHub only. On a PC none is made, and none is changed.
+    $withTask = $env:GITHUB_ACTIONS -and -not (Get-SyncTask)
+    if (-not $withTask) { Write-Host 'SKIP  the Windows task, which is tested on GitHub only' }
+    $extension = Get-InstallPath 'system\applications\winscp\winscp_lftpsync_setup.WinSCPextension.sh'
+    $syncConfig = Get-InstallPath 'system\scripts\lftpsync-config.sh'
+    $syncFolder = Get-InstallPath 'system\tmp\sync'
+    $elsewhere = Join-Path $tempRoot "lftp4win-sync-$runId"
+    $schedule = (Get-Date).AddHours(12).ToString('HH:mm', [Globalization.CultureInfo]::InvariantCulture)
+    # What the WinSCP command "lftpsync setup" does for this folder.
+    function Invoke-SyncSetup {
+      param([string]$Folder)
+      $session = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes('sftp://me:secret@sync.invalid/'))
+      Invoke-InstalledBash '-li', "$syncFolder\$(Split-Path $extension -Leaf)", 'me', 'sync.invalid', '22', $session, '/remote', $Folder, '5', '5', '-c', 'MONTHLY', $schedule | Out-Null
+    }
+    # Whether the sync would write into this folder, when it is started in home as ConEmu does.
+    function Test-SyncFolder {
+      param([string]$Folder)
+      $env:TEST_FOLDER = $Folder
+      try { @(Invoke-InstalledBash '-lc', 'source /scripts/lftpsync-config.sh; [[ -n $local_dir && "$local_dir/" -ef "$(cygpath -u "$TEST_FOLDER")" ]] && echo folder=same') -contains 'folder=same' }
+      finally { Remove-Item -LiteralPath Env:TEST_FOLDER }
+    }
+    # Gives the folder another name, as a user does.
+    function Get-MovedName { param([string]$Name) Join-Path (Split-Path $InstallDir) "$Name $runId" }
+    $configBytes = [IO.File]::ReadAllBytes($syncConfig)
+    try {
+      $null = [IO.Directory]::CreateDirectory($syncFolder)
+      # Under its own name, because the functions it uses look at that.
+      if ($withTask) { Copy-Item -LiteralPath $extension -Destination $syncFolder }
+      else { Copy-Replaced -Source $extension -Destination "$syncFolder\$(Split-Path $extension -Leaf)" -Old '/cygdrive/c/Windows/System32/SchTasks /Create' -New ': /Create' }
+
+      $inside = 'downloads', "downloads\it's [1] & m$([char]0xE9) (2)"
+      foreach ($folder in @($inside | ForEach-Object { Get-InstallPath $_ }) + "$elsewhere\it's m$([char]0xE9)") {
+        $null = [IO.Directory]::CreateDirectory($folder)
+        Invoke-SyncSetup -Folder $folder
+        $line = [IO.File]::ReadAllLines($syncConfig) | Where-Object { $_ -like 'local_dir=*' }
+        Write-Host "       $line"
+        $isInside = $folder.StartsWith("$InstallDir\")
+        Test-That "the sync writes into $(if ($isInside) { 'the install' } else { 'a folder elsewhere' }): $(Split-Path $folder -Leaf)" { Test-SyncFolder -Folder $folder }
+        Test-That "and $(if ($isInside) { 'does not name the install' } else { 'names it in full' })" { $line -and ($line -match '/cygdrive/') -eq (-not $isInside) }
+      }
+      $null = [IO.Directory]::CreateDirectory("$elsewhere\system\scripts")
+
+      # As an older version stored it.
+      $unix = "/cygdrive/$($InstallDir.Substring(0, 1).ToLowerInvariant())$($InstallDir.Substring(2).Replace('\', '/'))"
+      [IO.File]::WriteAllText($syncConfig, [Text.Encoding]::UTF8.GetString($configBytes).Replace("local_dir=''", "local_dir='$unix/downloads/it'\''s [1] & m$([char]0xE9) (2)/'"))
+      if ($withTask) {
+        $taskRest = Get-SyncTaskRest
+        Test-That 'the task runs the sync of this install' { (Get-SyncTaskPath) -eq "`"$(Get-InstallPath 'system\scripts\lftpsync.cmd')`"" }
+      }
+
+      $firstDir = $InstallDir
+      foreach ($name in "moved (3) [y] m$([char]0xF3)ved", $null) {
+        $to = if ($name) { Get-MovedName -Name $name } else { $firstDir }
+        $when = if ($name) { 'moved' } else { 'moved back' }
+        Write-Host "-- $when to $to"
+        [IO.Directory]::Move($InstallDir, $to)
+        $InstallDir = $to
+        $installRoots += @($InstallDir, (Get-OutsideRealPath -Path $InstallDir) | ForEach-Object { Join-Path $_ 'system' })
+        $placeFile = Get-InstallPath 'system\.install-place'
+        $cleanup = Get-InstallPath 'system\.core-cleanup'
+        $syncConfig = Get-InstallPath 'system\scripts\lftpsync-config.sh'
+        $syncCommand = "`"$(Get-InstallPath 'system\scripts\lftpsync.cmd')`""
+
+        if ($withTask -and -not $name) {
+          # A start that cannot change the task says so, and the next one tries again.
+          $bytes = [IO.File]::ReadAllBytes($cleanup)
+          $was = Get-SyncTaskPath
+          try {
+            Copy-Replaced -Source $cleanup -Destination $cleanup -Old '$folder.RegisterTaskDefinition(' -New '$folder.NoSuchMethod('
+            Start-Install
+            $startExit = $script:bashExit
+            Test-That 'a task that cannot be changed does not stop a start' { $startExit -eq 0 -and $script:startText -match 'lftpsync task' -and (Get-SyncTaskPath) -eq $was }
+          } catch {
+            $reason = $_.Exception.Message
+            Test-That 'a task that cannot be changed does not stop a start' { throw $reason }
+          } finally {
+            [IO.File]::WriteAllBytes($cleanup, $bytes)
+          }
+        }
+        Start-Install
+        $startExit = $script:bashExit
+        Test-That "${when}: starts" { $startExit -eq 0 }
+        Test-Account -When $when
+        $env:TEST_FOLDER = $InstallDir
+        $said = @(Invoke-InstalledBash '-lc', 'lftp --version | head -n 1; [[ "$(cygpath -w /)" == "$TEST_FOLDER\\system" ]] && echo root=here')
+        Remove-Item -LiteralPath Env:TEST_FOLDER
+        Test-That "${when}: lftp runs, and the root is here" { $said -match '^LFTP' -and $said -contains 'root=here' }
+        Test-NoOwnPermission -When $when
+        Test-That "${when}: the install knows where it is" { [IO.File]::ReadAllText($placeFile) -eq "$(Get-OutsideRealPath -Path $InstallDir)\system" }
+        Test-That "${when}: the sync writes into the install" { Test-SyncFolder -Folder (Get-InstallPath $inside[1]) }
+        if ($withTask) {
+          Test-That "${when}: the task runs the sync of this folder" { (Get-SyncTaskPath) -eq $syncCommand }
+          Test-That "${when}: the rest of the task is as it was" { (Get-SyncTaskRest) -ceq $taskRest }
+        }
+      }
+
+      if ($withTask) {
+        # A copy of an install, or a second one, whose files are still there.
+        [IO.File]::WriteAllText("$elsewhere\system\scripts\lftpsync.cmd", 'rem')
+        & "$env:SystemRoot\System32\schtasks.exe" /Create /SC MONTHLY /TN lftpsync /TR "\`"$elsewhere\system\scripts\lftpsync.cmd\`"" /ST $schedule /F | Out-Null
+        $was = Get-SyncTaskPath
+        foreach ($case in ([ordered]).GetEnumerator()) {
+          if ($case.Key -match 'never') { Remove-Item -LiteralPath "$elsewhere\system\scripts\lftpsync.cmd" }
+          [IO.File]::WriteAllText($placeFile, $case.Value)
+          Start-Install
+          Test-That "the task is left alone when $($case.Key)" { $was -and (Get-SyncTaskPath) -eq $was }
+        }
+      }
+    } catch {
+      $reason = "$($_.Exception.Message) $($_.ScriptStackTrace)"
+      Test-That 'the sync and the move can be tested' { throw $reason }
+    } finally {
+      if ($withTask -and (Get-SyncTask)) { & "$env:SystemRoot\System32\schtasks.exe" /Delete /TN lftpsync /F | Out-Null }
+      [IO.File]::WriteAllBytes((Get-InstallPath 'system\scripts\lftpsync-config.sh'), $configBytes)
+      Remove-Item -LiteralPath (Get-InstallPath 'system\tmp\sync'), $elsewhere -Recurse -Force -ErrorAction SilentlyContinue
+    }
+
+    Write-Host ''
+    Write-Host '== The ownership helper'
+    $file = Get-InstallPath 'keys\own'
+    $null = [IO.Directory]::CreateDirectory((Split-Path $file))
+    [IO.File]::WriteAllText($file, 'x')
+    & $icacls $file /inheritance:d /q | Out-Null
+    $helperLog = Join-Path $tempRoot "lftp4win-helper-$runId.log"
+    Invoke-Batch -Folder (Get-InstallPath 'help') -Log $helperLog -Line '".\troubleshooting - ownership.cmd" < nul' -TimeoutSeconds 300 | Out-Null
+    Test-That 'the ownership helper resets the permissions in this folder' { -not (New-Object Security.AccessControl.FileSecurity $file, 'Access').AreAccessRulesProtected }
+    Remove-Item -LiteralPath $file, $helperLog -Force -ErrorAction SilentlyContinue
   } else {
     Test-That 'bash and the start script are there, to run the first start and the updater' { throw "missing: $missing" }
   }

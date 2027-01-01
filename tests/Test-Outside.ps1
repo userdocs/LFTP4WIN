@@ -268,8 +268,6 @@ try {
   Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
 }
 
-if ($env:GITHUB_ACTIONS -and $PSVersionTable.PSVersion.Major -ge 6) { & "$PSHOME\pwsh.exe" -NoProfile -File (Join-Path $PSScriptRoot 'Trial.ps1') }
-
 if ($PSVersionTable.PSVersion.Major -ge 6) {
   Write-Host ''
   & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath

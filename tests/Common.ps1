@@ -111,16 +111,16 @@ function Copy-Replaced {
 }
 
 # The files and folders under a folder that have permissions of their own: inheritance is off, or a rule is
-# not an inherited one. What a program puts in system\tmp is left out, because the mount table gives those some.
+# not an inherited one. Links are not looked at. What a program puts in system\tmp is left out, because the mount table gives those some.
 function Get-OwnPermissionItem {
   param([Parameter(Mandatory)][string]$InstallDir)
   $private = "$InstallDir\system\tmp\"
   foreach ($item in @(Get-Item -LiteralPath $InstallDir -Force) + @(Get-ChildItem -LiteralPath $InstallDir -Recurse -Force)) {
-    if ($item.FullName.StartsWith($private, 'OrdinalIgnoreCase')) { continue }
+    if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint -or $item.FullName.StartsWith($private, 'OrdinalIgnoreCase')) { continue }
     $type = if ($item.PSIsContainer) { 'DirectorySecurity' } else { 'FileSecurity' }
     $security = New-Object "Security.AccessControl.$type" $item.FullName, 'Access'
     if ($security.AreAccessRulesProtected -or $security.GetAccessRules($true, $false, [Security.Principal.SecurityIdentifier]).Count) {
-      $item.FullName.Substring($InstallDir.Length)
+      ".$($item.FullName.Substring($InstallDir.Length)) $($security.GetSecurityDescriptorSddlForm('Access'))"
     }
   }
 }
