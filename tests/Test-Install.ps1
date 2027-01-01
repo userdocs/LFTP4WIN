@@ -918,6 +918,7 @@ echo "probe-left=$left"
     $plainScript = Join-Path $tempRoot "lftp4win-plain-$runId.cmd"
     $valueKey = 'HKCU:\Software\Cygwin\Installations'
     $setupKey = 'HKCU:\Software\Cygwin\setup'
+    $machineKey = 'HKLM:\Software\Cygwin\setup\x86_64'
     # Another user, whose registry is always loaded: the service account of Windows.
     $otherKey = 'Registry::HKEY_USERS\S-1-5-19\Software\Cygwin\Installations'
     $share = "localhost\$($InstallDir.Substring(0, 1))`$$($InstallDir.Substring(2))\system"
@@ -1001,6 +1002,10 @@ public static class Program {
       $stopped = { param([string[]]$Name) @($Name | Where-Object { -not $programs[$_].WaitForExit(2000) }).Count -eq 0 }
       function Stop-Own { param([string]$Name) $programs[$Name].Kill(); $null = $programs[$Name].WaitForExit(5000) }
 
+      # Starts a program of the folder when another one of it was closed, and finds it again.
+      function Start-Next { param([string]$After, [string]$Name) Start-Process -FilePath $window -ArgumentList $programs[$After].Id, "`"$own\$Name.exe`"" -PassThru }
+      function Get-Next { param([string]$Name) Get-Process -Id ([IO.File]::ReadAllText("$own\$Name.exe.id")) -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq $Name } }
+
       Set-Traces
       $programs['link'] = Start-Own "$link\system\tmp\own programs\link.exe"
       $programs['cygwin'] = [Diagnostics.Process]::Start((New-Object Diagnostics.ProcessStartInfo (Get-InstallPath 'system\bin\sleep.exe'), '900' -Property @{ UseShellExecute = $false; CreateNoWindow = $true }))
@@ -1039,17 +1044,15 @@ public static class Program {
       # From here on with a file that cannot be deleted.
       Set-Traces
       foreach ($name in 'link', 'lftp') { if (-not (& $running $name)) { $programs[$name] = Start-Own "$own\$name.exe" } }
-      # A program that is started when another one of the folder was closed.
-      $next = Start-Process -FilePath $window -ArgumentList $programs['link'].Id, "`"$own\next.exe`"" -PassThru
       Copy-Item -LiteralPath "$env:SystemRoot\System32\ping.exe" -Destination "$own\next.exe"
+      $next = Start-Next -After 'link' -Name 'next'
       Start-Sleep -Seconds 2
       $lock = [IO.File]::Open($secrets[0], 'Open', 'Read', 'None')
       try { $run = Invoke-Helper 'remove usb.cmd' -Answer 'y' } finally { $lock.Dispose() }
       Test-That 'remove usb.cmd closes the programs of this folder' { & $stopped 'lftp', 'link', 'cygwin', 'polite' }
       Test-That 'it asks one that has a window to close by itself' { Test-Path -LiteralPath "$own\polite.exe.asked" }
       $null = $next.WaitForExit(5000)
-      $nextId = if (Test-Path -LiteralPath "$own\next.exe.id") { [int][IO.File]::ReadAllText("$own\next.exe.id") }
-      Test-That 'it closes a program that was started meanwhile' { $nextId -and -not (Get-Process -Id $nextId -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq 'next' }) }
+      Test-That 'it closes a program that was started meanwhile' { (Test-Path -LiteralPath "$own\next.exe.id") -and -not (Get-Next 'next') }
       Test-That 'it leaves a program of the install beside it alone' { & $running 'beside' }
       Test-That 'and one that the user has in downloads' { & $running 'user' }
       Test-That 'no registry value names this folder, for any user' { -not @(Get-OwnValue).Count -and -not (Get-PlantedValue $otherKey 'user') }
@@ -1060,8 +1063,23 @@ public static class Program {
       Test-That 'it keeps the scheduled sync' { Get-SyncTask }
       Test-That 'and leaves nothing of its own' { -not (Get-ChildItem -LiteralPath (Get-InstallPath 'system') -Filter 'lftp4win-*.tmp' -Force) }
 
-      # As users start it: with no administrator rights, which the value under HKLM needs.
       Set-Traces
+      $programs['before'] = Start-Own "$own\before.exe"
+      $next = Start-Next -After 'before' -Name 'notepad++'
+      $run = Invoke-Helper 'remove usb.cmd'
+      $null = $next.WaitForExit(5000)
+      $programs['late editor'] = Get-Next 'notepad++'
+      Test-That 'it does not force an editor that was opened meanwhile, and names it' { $programs['late editor'] -and $run.Exit -eq 1 -and $run.Text -match 'Still running: notepad\+\+' }
+      if ($programs['late editor']) { Stop-Own 'late editor' }
+
+      # As users start it: with no administrator rights. Cygwin lets the same user delete its own value under HKLM, so this is
+      # one that only an administrator may change.
+      Set-Traces
+      $null = New-Item -Path $machineKey -Force
+      New-ItemProperty -Path $machineKey -Name 'rootdir' -Value "\??\$InstallDir\system" -Force | Out-Null
+      $rules = New-Object Security.AccessControl.RegistrySecurity
+      $rules.SetSecurityDescriptorSddlForm('D:P(A;;KA;;;BA)(A;;KA;;;SY)(A;;KR;;;BU)')
+      Set-Acl -LiteralPath $machineKey -AclObject $rules
       $programs['plain'] = Start-Own "$own\plain.exe"
       # Through the link, whose name has no accent: cmd reads a batch file in a code page.
       [IO.File]::WriteAllText($plainScript, "@echo off`r`ncall `"$link\help\remove usb.cmd`" < nul > `"$helperLog`" 2>&1`r`n> `"$plainScript.exit`" echo %errorlevel%`r`n")
@@ -1073,7 +1091,7 @@ public static class Program {
       $plainExit = if (Test-Path -LiteralPath "$plainScript.exit") { [IO.File]::ReadAllText("$plainScript.exit").Trim() }
       Write-Host ("$plainSaid".Trim() -replace '(?m)^', '       ')
       Test-That 'remove usb.cmd, with no administrator rights: closes the programs and says what it may not remove' {
-        $plainExit -eq '1' -and (& $stopped 'plain') -and $plainSaid -match 'Still in the registry: HKEY_LOCAL_MACHINE' -and $plainSaid -match 'Run as administrator' -and $plainSaid -notmatch 'Done'
+        $plainExit -eq '1' -and (& $stopped 'plain') -and $plainSaid -match 'Still in the registry: HKEY_LOCAL_MACHINE\\Software\\Cygwin\\setup\\x86_64\\rootdir' -and $plainSaid -match 'Run as administrator' -and $plainSaid -notmatch 'Done'
       }
       Test-That 'it does remove the values of this user' { @(Get-OwnValue).Count -eq 1 -and -not (Get-PlantedValue $valueKey 'share') }
 
@@ -1087,6 +1105,10 @@ public static class Program {
       Test-That 'and no other' { & $running 'beside', 'user' }
       Test-That 'it removes the registry values, the files with a password and the task' { -not @(Get-OwnValue).Count -and -not ($secrets | Where-Object { Test-Path -LiteralPath $_ }) -and -not (Get-SyncTask) }
       Test-That 'it does not say that nothing is left or running' { $run.Text -match 'Done' -and $run.Text -notmatch 'nothing' }
+
+      # Most users never made a task.
+      $run = Invoke-Helper 'remove from this pc.cmd'
+      Test-That 'remove from this pc.cmd, with no task and nothing to do: is done' { $run.Exit -eq 0 -and $run.Text -match 'Done' -and $run.Text -notmatch 'task' }
 
       $besideSync = "$beside\system\scripts\lftpsync.cmd"
       $null = [IO.Directory]::CreateDirectory((Split-Path $besideSync))
