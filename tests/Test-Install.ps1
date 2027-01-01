@@ -10,7 +10,8 @@
   also fails when anything outside the install folder changed: the registry,
   environment variables, scheduled tasks, shortcuts or known files in the
   user's profile. Outside.ps1 says exactly what is watched. The registry values
-  the install did write are taken back at the end.
+  the install did write are taken back at the end. On GitHub only, it also makes
+  a real scheduled task, and runs the two helpers that remove an install.
 
   The GitHub Actions workflow in both LFTP4WIN and LFTP4WIN-CORE runs this
   script. It can also be run by hand on Windows. It needs git on PATH when
@@ -775,7 +776,9 @@ echo "probe-left=$left"
         $said = Invoke-SyncSetup -Folder (Get-InstallPath 'downloads') -Schedule 'NEVER'
         Test-That 'a task that Windows refuses is not called created' { $said -notmatch 'has been created' -and $said -match 'not create' }
         $said = Invoke-SyncSetup -Folder (Get-InstallPath 'downloads') -Reset 'reset'
-        Test-That 'the reset removes the task' { -not (Get-SyncTask) -and $said -match 'no scheduled task' }
+        Test-That 'the reset removes the task' { -not (Get-SyncTask) -and $said -match 'has been removed' }
+        $said = Invoke-SyncSetup -Folder (Get-InstallPath 'downloads') -Reset 'reset'
+        Test-That 'without one it says what Windows shows, which may not be all' { $said -match 'Windows shows no' }
       }
       Test-That 'the sync setup finds the task tool on any drive' { [IO.File]::ReadAllText($extension) -notmatch '/cygdrive/[a-z]/' }
 
@@ -899,22 +902,29 @@ echo "probe-left=$left"
   if (-not $outsideChanges.Count) { Test-That 'outside: nothing changed' { $true } }
 
   # -------------------------------------------------------------------------
-  # Last, because it removes the registry value that was looked for above. On GitHub only, because it stops programs and deletes a task.
-  if ($env:GITHUB_ACTIONS -and -not $missing) {
+  # Last, because it removes the registry value that was looked for above. On GitHub only, as the task above, because it stops programs and deletes a task.
+  if ($withTask) {
     Write-Host ''
     Write-Host '== Removing what is left outside'
     $usb = Get-InstallPath 'help\remove usb.cmd'
     $fromPc = Get-InstallPath 'help\remove from this pc.cmd'
-    $beside = "${InstallDir}2"
+    # Its name starts the same, and nobody else has such a folder.
+    $beside = "${InstallDir}-$runId"
     $own = Get-InstallPath 'system\tmp\own programs'
     $window = Join-Path $tempRoot "lftp4win-window-$runId.exe"
     $link = Join-Path $tempRoot "lftp4win-link-$runId"
     $answers = Join-Path $tempRoot "lftp4win-answers-$runId.txt"
     $helperLog = Join-Path $tempRoot "lftp4win-remove-$runId.log"
+    $plainScript = Join-Path $tempRoot "lftp4win-plain-$runId.cmd"
     $valueKey = 'HKCU:\Software\Cygwin\Installations'
-    $secrets = (Get-InstallPath 'home\lftpvar.txt'), (Get-InstallPath 'system\tmp\.password')
+    $setupKey = 'HKCU:\Software\Cygwin\setup'
+    # Another user, whose registry is always loaded: the service account of Windows.
+    $otherKey = 'Registry::HKEY_USERS\S-1-5-19\Software\Cygwin\Installations'
+    $share = "localhost\$($InstallDir.Substring(0, 1))`$$($InstallDir.Substring(2))\system"
+    $secrets = (Get-InstallPath 'home\lftpvar.txt'), (Get-InstallPath 'system\tmp\.password'), (Get-InstallPath 'system\scripts\queue\runjobs.sh')
     $programs = [ordered]@{}
     # A program that runs for some minutes, or one with a window that says whether it was asked to close.
+    # Given a process and a program, the second has no window: it starts that program when the process ends.
     function Start-Own {
       param([string]$Path, [string]$Source = "$env:SystemRoot\System32\ping.exe")
       $null = [IO.Directory]::CreateDirectory((Split-Path $Path))
@@ -943,79 +953,155 @@ echo "probe-left=$left"
       if ($text -match 'taskkill') { throw 'The helper of before is never run.' }
 
       New-Program -Path $window -Type WindowsApplication -Source @'
-using System; using System.IO; using System.Windows.Forms;
+using System; using System.Diagnostics; using System.IO; using System.Windows.Forms;
 public static class Program {
-  [STAThread] public static void Main() {
+  [STAThread] public static void Main(string[] args) {
+    if (args.Length == 2) {
+      Process.GetProcessById(int.Parse(args[0])).WaitForExit();
+      ProcessStartInfo start = new ProcessStartInfo(args[1], "-n 900 127.0.0.1");
+      start.UseShellExecute = false; start.CreateNoWindow = true;
+      File.WriteAllText(args[1] + ".id", Process.Start(start).Id.ToString());
+      return;
+    }
     string self = Application.ExecutablePath;
     Form form = new Form(); form.Text = "LFTP4WIN test";
     form.FormClosing += delegate(object sender, FormClosingEventArgs e) {
       File.WriteAllText(self + ".asked", "x");
-      e.Cancel = Path.GetFileName(self) == "notepad++.exe";
     };
     Application.Run(form);
   }
 }
 '@
       New-Item -ItemType Junction -Path $link -Target $InstallDir | Out-Null
-      foreach ($file in $secrets) { [IO.File]::WriteAllText($file, 'secret') }
-      # An administrator, as on GitHub, has the values of Cygwin under HKLM and may have no such key.
-      if (-not (Test-Path -LiteralPath $valueKey)) { $null = New-Item -Path $valueKey -Force }
-      New-ItemProperty -Path $valueKey -Name "lftp4win-beside-$runId" -Value "\??\$beside\system" | Out-Null
-      # As installs from before had it.
-      $null = New-Item -Path 'HKCU:\Software\Cygwin\setup' -Force
-      New-ItemProperty -Path 'HKCU:\Software\Cygwin\setup' -Name 'rootdir' -Value "$(Get-OutsideRealPath -Path $InstallDir)\system" -Force | Out-Null
-      if (-not (Get-SyncTask)) { & "$env:SystemRoot\System32\schtasks.exe" /Create /SC DAILY /ST 03:00 /TN lftpsync /TR 'cmd' /F | Out-Null }
-      Set-SyncTaskPath -Path "`"$(Get-InstallPath 'system\scripts\lftpsync.cmd')`""
+      # Everything that the folder can have left outside, and something of the install beside it.
+      function Set-Traces {
+        foreach ($file in $secrets) { $null = [IO.Directory]::CreateDirectory((Split-Path $file)); [IO.File]::WriteAllText($file, 'secret') }
+        # An administrator, as on GitHub, has the values of Cygwin under HKLM and may have no such key.
+        foreach ($key in $valueKey, $setupKey, $otherKey) { if (-not (Test-Path -LiteralPath $key)) { $null = New-Item -Path $key -Force } }
+        New-ItemProperty -Path $valueKey -Name "lftp4win-beside-$runId" -Value "\??\$beside\system" -Force | Out-Null
+        New-ItemProperty -Path $valueKey -Name "lftp4win-share-$runId" -Value "\??\UNC\$share" -Force | Out-Null
+        New-ItemProperty -Path $otherKey -Name "lftp4win-user-$runId" -Value "\??\$InstallDir\system" -Force | Out-Null
+        # As installs from before had it.
+        New-ItemProperty -Path $setupKey -Name 'rootdir' -Value "$(Get-OutsideRealPath -Path $InstallDir)\system" -Force | Out-Null
+        # A start of Cygwin writes its own value.
+        Invoke-InstalledBash '-lc', 'true' | Out-Null
+        if (-not (Get-SyncTask)) { & "$env:SystemRoot\System32\schtasks.exe" /Create /SC DAILY /ST 03:00 /TN lftpsync /TR 'cmd' /F | Out-Null }
+        Set-SyncTaskPath -Path "`"$(Get-InstallPath 'system\scripts\lftpsync.cmd')`""
+      }
+      function Get-PlantedValue { param([string]$Key, [string]$Name) (Get-ItemProperty -Path $Key)."lftp4win-$Name-$runId" }
+      # Whether nothing was removed yet.
+      function Test-Untouched {
+        @(Get-OwnValue).Count -ge 2 -and (Get-PlantedValue $valueKey 'share') -and (Get-PlantedValue $otherKey 'user') -and
+        -not ($secrets | Where-Object { -not (Test-Path -LiteralPath $_) }) -and (Get-SyncTask) -and -not (Test-Path -LiteralPath "$own\*.asked")
+      }
+      $running = { param([string[]]$Name) @($Name | Where-Object { $programs[$_].HasExited }).Count -eq 0 }
+      $stopped = { param([string[]]$Name) @($Name | Where-Object { -not $programs[$_].WaitForExit(2000) }).Count -eq 0 }
+      function Stop-Own { param([string]$Name) $programs[$Name].Kill(); $null = $programs[$Name].WaitForExit(5000) }
 
-      $programs['lftp'] = Start-Own "$own\lftp.exe"
+      Set-Traces
       $programs['link'] = Start-Own "$link\system\tmp\own programs\link.exe"
       $programs['cygwin'] = [Diagnostics.Process]::Start((New-Object Diagnostics.ProcessStartInfo (Get-InstallPath 'system\bin\sleep.exe'), '900' -Property @{ UseShellExecute = $false; CreateNoWindow = $true }))
       $programs['polite'] = Start-Own "$own\polite.exe" -Source $window
-      $programs['editor'] = Start-Own "$own\notepad++.exe" -Source $window
       $programs['beside'] = Start-Own "$beside\system\bin\lftp.exe"
       $programs['user'] = Start-Own (Get-InstallPath 'downloads\own program.exe')
       Start-Sleep -Seconds 4
-      $running = { param([string[]]$Name) @($Name | Where-Object { $programs[$_].HasExited }).Count -eq 0 }
-      $stopped = { param([string[]]$Name) @($Name | Where-Object { -not $programs[$_].WaitForExit(2000) }).Count -eq 0 }
       Test-That 'the programs for this test run' { & $running $programs.Keys }
-      Test-That 'the registry names this install, for this test' { @(Get-OwnValue).Count -ge 2 }
+      Test-That 'the traces for this test are there' { (Test-Untouched) -and (Test-Path -LiteralPath "\\$share\bin") }
 
-      foreach ($answer in 'n', '') {
-        $run = Invoke-Helper 'remove usb.cmd' -Answer $answer
-        Test-That "remove usb.cmd, answered with '$answer': asks, and closes and removes nothing" {
-          $run.Exit -eq 2 -and $run.Text -match 'download' -and (& $running $programs.Keys) -and @(Get-OwnValue).Count -ge 2 -and -not (Test-Path -LiteralPath "$own\polite.exe.asked")
+      # What is saved in an editor is uploaded by WinSCP, and only while that runs.
+      $programs['editor'] = Start-Own "$own\notepad++.exe" -Source $window
+      $programs['winscp'] = Start-Own "$own\WinSCP.exe"
+      Start-Sleep -Seconds 2
+      foreach ($file in 'remove usb.cmd', 'remove from this pc.cmd') {
+        $run = Invoke-Helper $file -Answer 'y'
+        Test-That "$file, with an editor open: names it, and closes and removes nothing" {
+          $run.Exit -eq 1 -and $run.Text -match 'notepad\+\+' -and $run.Text -notmatch 'y\|n' -and (& $running $programs.Keys) -and (Test-Untouched)
         }
       }
-      $run = Invoke-Helper 'remove usb.cmd' -Answer 'y'
+      if (& $running 'editor') { Stop-Own 'editor' }
+
+      foreach ($file in 'remove usb.cmd', 'remove from this pc.cmd') {
+        if (-not (& $running 'winscp')) { $programs['winscp'] = Start-Own "$own\WinSCP.exe" }
+        $run = Invoke-Helper $file -Answer 'n'
+        Test-That "$file, with WinSCP open and answered with n: closes and removes nothing" {
+          $run.Exit -eq 2 -and $run.Text -match 'y\|n' -and $run.Text -match 'upload' -and (& $running 'link', 'cygwin', 'polite', 'winscp') -and (Test-Untouched)
+        }
+      }
+      if (& $running 'winscp') { Stop-Own 'winscp' }
+
+      $programs['lftp'] = Start-Own "$own\lftp.exe"
+      $run = Invoke-Helper 'remove usb.cmd'
+      Test-That 'remove usb.cmd, with lftp running and no answer: closes and removes nothing' { $run.Exit -eq 2 -and (& $running 'link', 'cygwin', 'polite', 'lftp') -and (Test-Untouched) }
+
+      # In a terminal of this folder, the helper would close itself half way.
+      Copy-Item -LiteralPath $env:ComSpec -Destination "$own\ConEmu64.exe"
+      $comSpec = $env:ComSpec
+      $env:ComSpec = "$own\ConEmu64.exe"
+      try { $run = Invoke-Helper 'remove usb.cmd' -Answer 'y' } finally { $env:ComSpec = $comSpec }
+      Test-That 'remove usb.cmd, in a terminal of this folder: says so, and closes and removes nothing' { $run.Exit -eq 1 -and $run.Text -match 'Explorer' -and (& $running 'link', 'cygwin', 'polite', 'lftp') -and (Test-Untouched) }
+
+      # From here on with a file that cannot be deleted, and one that a helper left that was cut off.
+      Set-Traces
+      foreach ($name in 'link', 'lftp') { if (-not (& $running $name)) { $programs[$name] = Start-Own "$own\$name.exe" } }
+      [IO.File]::WriteAllText((Get-InstallPath 'system\lftp4win-old.tmp'), '')
+      # A program that is started when another one of the folder was closed.
+      $next = Start-Process -FilePath $window -ArgumentList $programs['link'].Id, "`"$own\next.exe`"" -PassThru
+      Copy-Item -LiteralPath "$env:SystemRoot\System32\ping.exe" -Destination "$own\next.exe"
+      Start-Sleep -Seconds 2
+      $lock = [IO.File]::Open($secrets[0], 'Open', 'Read', 'None')
+      try { $run = Invoke-Helper 'remove usb.cmd' -Answer 'y' } finally { $lock.Dispose() }
       Test-That 'remove usb.cmd closes the programs of this folder' { & $stopped 'lftp', 'link', 'cygwin', 'polite' }
       Test-That 'it asks one that has a window to close by itself' { Test-Path -LiteralPath "$own\polite.exe.asked" }
-      Test-That 'it does not force an editor, and says so' { (& $running 'editor') -and $run.Text -match 'notepad\+\+' -and $run.Exit -eq 1 }
+      $null = $next.WaitForExit(5000)
+      $nextId = if (Test-Path -LiteralPath "$own\next.exe.id") { [int][IO.File]::ReadAllText("$own\next.exe.id") }
+      Test-That 'it closes a program that was started meanwhile' { $nextId -and -not (Get-Process -Id $nextId -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq 'next' }) }
       Test-That 'it leaves a program of the install beside it alone' { & $running 'beside' }
       Test-That 'and one that the user has in downloads' { & $running 'user' }
-      Test-That 'no registry value names this folder' { -not @(Get-OwnValue).Count }
-      Test-That 'the value of the install beside it is still there' { (Get-ItemProperty -Path $valueKey)."lftp4win-beside-$runId" -eq "\??\$beside\system" }
-      Test-That 'it deletes the files that hold a password' { -not ($secrets | Where-Object { Test-Path -LiteralPath $_ }) }
+      Test-That 'no registry value names this folder, for any user' { -not @(Get-OwnValue).Count -and -not (Get-PlantedValue $otherKey 'user') }
+      Test-That 'nor as a network folder' { -not (Get-PlantedValue $valueKey 'share') }
+      Test-That 'the value of the install beside it is still there' { (Get-PlantedValue $valueKey 'beside') -eq "\??\$beside\system" }
+      Test-That 'it deletes the files that hold a password' { -not ($secrets | Select-Object -Skip 1 | Where-Object { Test-Path -LiteralPath $_ }) }
+      Test-That 'it names one that it cannot delete' { $run.Exit -eq 1 -and $run.Text -match 'lftpvar\.txt' -and $run.Text -match 'password' -and $run.Text -notmatch 'Done' }
       Test-That 'it keeps the scheduled sync' { Get-SyncTask }
       Test-That 'and leaves nothing of its own' { -not (Get-ChildItem -LiteralPath (Get-InstallPath 'system') -Filter 'lftp4win-*.tmp' -Force) }
-      $programs['editor'].Kill()
-      $null = $programs['editor'].WaitForExit(5000)
+
+      # As users start it: with no administrator rights, which the value under HKLM needs.
+      Set-Traces
+      $programs['plain'] = Start-Own "$own\plain.exe"
+      # Through the link, whose name has no accent: cmd reads a batch file in a code page.
+      [IO.File]::WriteAllText($plainScript, "@echo off`r`ncall `"$link\help\remove usb.cmd`" < nul > `"$helperLog`" 2>&1`r`n> `"$plainScript.exit`" echo %errorlevel%`r`n")
+      Remove-Item -LiteralPath $helperLog -ErrorAction SilentlyContinue
+      & "$env:SystemRoot\System32\runas.exe" /trustlevel:0x20000 "$env:ComSpec /d /c $plainScript" | Out-Null
+      for ($i = 0; $i -lt 60 -and -not (Test-Path -LiteralPath "$plainScript.exit"); $i++) { Start-Sleep -Seconds 1 }
+      Start-Sleep -Seconds 1
+      $plainSaid = if (Test-Path -LiteralPath $helperLog) { [IO.File]::ReadAllText($helperLog) }
+      $plainExit = if (Test-Path -LiteralPath "$plainScript.exit") { [IO.File]::ReadAllText("$plainScript.exit").Trim() }
+      Write-Host ("$plainSaid".Trim() -replace '(?m)^', '       ')
+      Test-That 'remove usb.cmd, with no administrator rights: closes the programs and says what it may not remove' {
+        $plainExit -eq '1' -and (& $stopped 'plain') -and $plainSaid -match 'Still in the registry: HKEY_LOCAL_MACHINE' -and $plainSaid -match 'Run as administrator' -and $plainSaid -notmatch 'Done'
+      }
+      Test-That 'it does remove the values of this user' { @(Get-OwnValue).Count -eq 1 -and -not (Get-PlantedValue $valueKey 'share') }
 
       # At the root of a drive, and with nothing that could be downloading.
-      Invoke-InstalledBash '-lc', 'true' | Out-Null
+      Set-Traces
       $programs['root'] = Start-Own "$own\root.exe"
       Start-Sleep -Seconds 2
-      Test-That 'the registry names this install again' { Get-OwnValue }
       & "$env:SystemRoot\System32\subst.exe" X: $InstallDir | Out-Null
       try { $run = Invoke-Helper 'remove from this pc.cmd' -Folder 'X:\help' } finally { & "$env:SystemRoot\System32\subst.exe" X: /d | Out-Null }
       Test-That 'remove from this pc.cmd, at the root of a drive: closes the program of this folder without a question' { $run.Exit -eq 0 -and $run.Text -notmatch 'y\|n' -and (& $stopped 'root') }
       Test-That 'and no other' { & $running 'beside', 'user' }
-      Test-That 'it removes the registry value' { -not @(Get-OwnValue).Count }
+      Test-That 'it removes the registry values, the files with a password and the task' { -not @(Get-OwnValue).Count -and -not ($secrets | Where-Object { Test-Path -LiteralPath $_ }) -and -not (Get-SyncTask) }
+      Test-That 'it does not say that nothing is left or running' { $run.Text -match 'Done' -and $run.Text -notmatch 'nothing' }
 
-      foreach ($case in @{ Path = "`"$beside\system\scripts\lftpsync.cmd`""; Left = $true }, @{ Path = "`"$(Get-InstallPath 'system\scripts\lftpsync.cmd')`""; Left = $false }) {
-        if (-not (Get-SyncTask)) { & "$env:SystemRoot\System32\schtasks.exe" /Create /SC DAILY /ST 03:00 /TN lftpsync /TR 'cmd' /F | Out-Null }
-        Set-SyncTaskPath -Path $case.Path
+      $besideSync = "$beside\system\scripts\lftpsync.cmd"
+      $null = [IO.Directory]::CreateDirectory((Split-Path $besideSync))
+      foreach ($there in $true, $false) {
+        Set-Traces
+        if ($there) { [IO.File]::WriteAllText($besideSync, '') } else { [IO.File]::Delete($besideSync) }
+        Set-SyncTaskPath -Path "`"$besideSync`""
         $run = Invoke-Helper 'remove from this pc.cmd'
-        Test-That "remove from this pc.cmd $(if ($case.Left) { 'leaves the task of another install alone' } else { 'deletes the task of this one' })" { $run.Exit -eq 0 -and [bool](Get-SyncTask) -eq $case.Left }
+        if ($there) { Test-That 'remove from this pc.cmd leaves the task of another install alone' { $run.Exit -eq 0 -and (Get-SyncTask) } }
+        else { Test-That 'it leaves a task whose file is gone, and says how to delete it' { $run.Exit -eq 1 -and $run.Text -match 'automation' -and (Get-SyncTask) } }
       }
     } catch {
       $reason = "$($_.Exception.Message) $($_.ScriptStackTrace)"
@@ -1023,9 +1109,9 @@ public static class Program {
     } finally {
       foreach ($process in $programs.Values) { if ($process -and -not $process.HasExited) { $process.Kill(); $null = $process.WaitForExit(5000) } }
       if (Get-SyncTask) { & "$env:SystemRoot\System32\schtasks.exe" /Delete /TN lftpsync /F | Out-Null }
-      if (Test-Path -LiteralPath $valueKey) { Remove-ItemProperty -Path $valueKey -Name "lftp4win-beside-$runId" -ErrorAction SilentlyContinue }
+      foreach ($key in $valueKey, $otherKey) { if (Test-Path -LiteralPath $key) { Remove-ItemProperty -Path $key -Name "lftp4win-*-$runId" -ErrorAction SilentlyContinue } }
       if (Test-Path -LiteralPath $link) { [IO.Directory]::Delete($link) }
-      Remove-Item -LiteralPath $beside, $own, $window, "$window.cs", $answers, $helperLog, (Get-InstallPath 'downloads\own program.exe') -Recurse -Force -ErrorAction SilentlyContinue
+      Remove-Item -LiteralPath $beside, $own, $window, "$window.cs", $answers, $helperLog, $plainScript, "$plainScript.exit", (Get-InstallPath 'downloads\own program.exe') -Recurse -Force -ErrorAction SilentlyContinue
     }
   }
 

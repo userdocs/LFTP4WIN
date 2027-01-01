@@ -13,10 +13,10 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`.
 
 ## Current state
 
-- **Item in hand:** item 7, removing what an install leaves outside, started by the owner on 2027-01-01. Phase 6: the change passes on GitHub, the reviews are in, and the findings are with the owner.
+- **Item in hand:** item 7, removing what an install leaves outside, started by the owner on 2027-01-01. Phase 6: the change passes on GitHub, the reviews are in, and all ten findings are being fixed.
 - **Last completed:** item 6, permissions and moving the folder, on 2027-01-01. It is on `modernise` in both repositories and not on `master`.
 - **Models:** the owner said on 2026-12-31 that nothing runs on Fable. The session runs on Opus and writes the code, and subagents follow the routing table in `CLAUDE.md`.
-- **Next:** the owner decides what is fixed.
+- **Next:** the fixes seen to pass on GitHub, then a review of them.
 
 ## Item 7: what was found, and the direction
 
@@ -35,8 +35,8 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`.
   - Windows gives the path a program was started by, with the junction or the `subst` letter in it. The marker is found through both.
   - A process with its administrator group switched off by `runas /trustlevel:0x20000` still sees the path of an administrator's program and can close it, so that trial does not show what a real standard user sees. The helper therefore names programs whose path Windows does not give.
   - `CloseMainWindow` works on the runner: a window can refuse to close, and then stays.
-- **Phase 6, findings of 2027-01-01. The owner has not decided yet, and nothing of it is fixed:**
-  1. WinSCP is closed and the editor left open with "Save your work". WinSCP uploads what is saved there only while it runs, and deletes its copy at the next start (`WinSCP.ini`), so that edit is lost. Nor does the question name WinSCP's own editor. Proposed: change nothing while an editor of this folder is open.
+- **Phase 6, findings of 2027-01-01. The owner had all ten of them fixed the same day, tests first:**
+  1. WinSCP is closed and the editor left open with "Save your work". WinSCP uploads what is saved there only while it runs, and deletes its copy at the next start (`WinSCP.ini`), so that edit is lost. Nor does the question name WinSCP's own editor. **Agreed by the owner:** the helper changes nothing while an editor of this folder is open.
   2. Notepad++ closes without asking and keeps unsaved text inside the install (`isSnapshotMode`). The help texts say it stays open, and "remove from this pc" says to delete the folder.
   3. `system\scripts\queue\runjobs.sh` holds the password of a queued job too, and stays after a forced stop.
   4. A password file that cannot be deleted stops the rest: the registry values stay.
