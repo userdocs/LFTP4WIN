@@ -215,6 +215,7 @@ printf '#!/bin/bash\necho yes\n' > entry-script
 echo "probe-noacl=$(mount | grep -cE ' on (/|/usr/bin|/usr/lib) type [^ ]+ \(binary,noacl')"
 echo "probe-script=$(./entry-script)"
 echo "probe-private=$(umask 022; d=$(mktemp -d); stat -c %a "$d"; rmdir "$d")"
+echo x > "$(cygpath -w /tmp)\\entry-dos"
 echo "probe-cygwin=$CYGWIN"
 echo "probe-shell=$SHELL"
 echo "probe-path=$PATH"
@@ -245,11 +246,15 @@ echo "probe-left=$left"
     Test-That "${When}: a new file has no permissions of its own" {
       -not @((Get-Acl -LiteralPath (Get-InstallPath 'system\etc\entry-new')).Access | Where-Object { -not $_.IsInherited }).Count
     }
+    # The updater downloads Cygwin's setup this way. With permissions from Cygwin, Windows would not run it.
+    Test-That "${When}: nor has one in /tmp that is written by its Windows path" {
+      -not @((Get-Acl -LiteralPath (Get-InstallPath 'system\tmp\entry-dos')).Access | Where-Object { -not $_.IsInherited }).Count
+    }
     Test-That "${When}: a link is one that survives a copy" {
       $link = (Get-Item -LiteralPath (Get-InstallPath 'system\etc\entry-link') -Force).Attributes
       ($link -band [IO.FileAttributes]::System) -and -not ($link -band [IO.FileAttributes]::ReparsePoint)
     }
-    foreach ($file in 'etc\entry-new', 'etc\entry-link', 'etc\entry-script', 'tmp\entry-probe.sh') { Remove-Item -LiteralPath (Get-InstallPath "system\$file") -Force -ErrorAction SilentlyContinue }
+    foreach ($file in 'etc\entry-new', 'etc\entry-link', 'etc\entry-script', 'tmp\entry-dos', 'tmp\entry-probe.sh') { Remove-Item -LiteralPath (Get-InstallPath "system\$file") -Force -ErrorAction SilentlyContinue }
     Remove-Item -LiteralPath $log -ErrorAction SilentlyContinue
   }
 
