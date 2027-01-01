@@ -485,6 +485,8 @@ exit $(if ($good) { 0 } else { 2 })
 @echo off
 setlocal enabledelayedexpansion
 title LFTP4WIN Updater
+REM A variable with this name would hide the exit code of every program
+set "ERRORLEVEL="
 
 REM =====================================================
 REM LFTP4WIN Portable Update Utility
