@@ -17,7 +17,7 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`. The rules are 
 ## For milestone 2
 
 - **Installs in use never get a new updater or launcher.** They run `system/.core-cleanup` at each start, and the newest `portable-init.sh` only after a new install. So what has to reach them goes into the skeleton.
-- **Order for `master`:** the installer up to item 2, then the skeleton, then the rest of the installer. The installer's tests fail on `master` until the skeleton's part is there. Not tried: the installer that is on `master` today with the new skeleton.
+- **Order for `master`:** the skeleton, then at once the installer. The backlog has the steps and what was tried.
 - An update obeys the exclude list that is on disk before it, so a new line in it counts from the second update on.
 - **Windows PowerShell 5.1** is an optional feature in the next Windows and gone in a later one (Microsoft, 2026-11-17). The installer takes `pwsh` when it is missing.
 - **Traps in the tests:** a `$name` inside the block given to `Test-That` is the name of the check. `-Path`, `Start-Process -WorkingDirectory` and `Set-Acl` take `[x]` for a wildcard or miss a key: use `-LiteralPath` or .NET. `portable-init.sh` and the updater of an old install report success whatever happened, so check what is there.
@@ -25,6 +25,7 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`. The rules are 
 
 ## Latest verification
 
+- 2027-01-01, what users meet while `master` is pushed, on GitHub. Here (`a3b97bf`): every gate passes, `compat` with its new last stage (124 of 124), the others as below. The live pairings are in the backlog under "The owner's steps" (runs 53191347788 of the skeleton and 53191169461 here).
 - 2027-01-01, item 8 and the milestone as finished, on GitHub. Here (`e5cdc54`): `install` (269 of 269), `compat` (93 of 93), `features` (133 of 133), `download` (34 of 34 in each PowerShell), `outside`, `lock` and `actions` pass. Skeleton (`5f3c141`): `install` and `compat` with the same counts, `zip` and `actions`. Only documents under `docs/dev` changed after that. `actions/checkout` v7.0.1 was the newest that day, and `zizmor` 1.34.0 found nothing in either workflow. In the skeleton, `git diff master -- system/applications/winscp system/scripts home/extensions` shows only the one extension that the owner agreed to.
 - The earlier ones are in `docs/dev/archive/milestone-1.md`.
 

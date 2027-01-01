@@ -185,7 +185,18 @@ Found while reading the code on 2026-12-28. None is an item yet. Fold one into t
 
 These need no run of feature-dev, and no agent does them unasked.
 
-- **Pushing to `master`.** `modernise` is pushed in both repositories since 2027-01-01, `master` is not. Design 10 gives the order: the installer's commits up to and including item 2 reach `master` before the skeleton's, because the skeleton's workflow needs `tests/Test-Install.ps1` and `tests/Test-Compat.ps1` on the installer branch it pairs with. Item 4 works for users in either order, but the installer's tests on `master` fail until the skeleton's part is there, so the skeleton goes first.
+- **Pushing to `master`.** `modernise` is pushed in both repositories since 2027-01-01, `master` is not. Two pushes, the second right after the first, because users get both files from `master`:
+  1. In `LFTP4WIN-CORE`: `git push origin modernise:master`. This comes first: it brings the fix that stops a start from deleting files outside the install, and the installer that is live today works with the new skeleton.
+  2. In `LFTP4WIN`: `git push origin modernise:master`.
+  3. Read the run of `master` in both. The skeleton's fails when it starts before the second push, because the tests come from the installer's `master`: then `gh run rerun <id> --failed -R userdocs/LFTP4WIN-CORE`.
+
+  This replaces the three steps of design 10. They were there for the tests only, and the step in between fails its own older-install test. Tried on GitHub on 2027-01-01:
+  - The live installer with the new skeleton: `install` of item 2 passes (52 of 52). That installer differs from the live one only in settings for tests and in `--no-write-registry`.
+  - The new installer with the live skeleton: it installs, starts, updates and survives a move. What fails is what the old skeleton does not have.
+  - An install of today, updated with its own updater: `compat`.
+  - The new installer over an install of today: `compat`, its last stage.
+
+  Nobody tried to go back to the old skeleton after an update to the new one. The push also publishes the skeleton's `docs/` as the site, `docs/dev` included, though no page links to it.
 - **The check by hand** (design 9), once, in a user account on Windows that has never had LFTP4WIN. It shows what the included programs leave in the registry, which no test sees.
   1. In `regedit`, export `HKEY_CURRENT_USER\Software` to `before.reg`.
   2. Install LFTP4WIN. Start `Double Click Me - WinSCP Startup.cmd`, and open a server. From WinSCP open the terminal, KiTTY and Notepad++. Close everything.
