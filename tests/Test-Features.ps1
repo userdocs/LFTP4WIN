@@ -349,6 +349,13 @@ try {
   Test-That 'again: puts the skeleton back as it came' { (Get-Content -LiteralPath "$dir\system\etc\lftp.conf") -eq 'from the skeleton' }
   Test-That 'again: leaves what is not in the skeleton' { (Get-Content -LiteralPath "$dir\home\my own file.txt") -eq 'mine' }
 
+  # To get a new updater and keep the skeleton as it is. What is there has to go on working.
+  Set-Content -LiteralPath "$dir\system\etc\lftp.conf" -Value 'changed by the user'
+  $null = New-Case -Folder 'default' -Setting @{ INSTALL_LFTP4WIN_CORE = 'no' }
+  $run = Invoke-Case -Dir $dir -CoreUrl $skeleton
+  Test-That 'again, without the skeleton: leaves the one that is there' { $run.Exit -eq 0 -and (Get-Content -LiteralPath "$dir\system\etc\lftp.conf") -eq 'changed by the user' }
+  Test-Golden -When 'again, without the skeleton' -Dir $dir
+
   # -------------------------------------------------------------------------
   Write-Host ''
   Write-Host '== Settings changed at the top of the file'
@@ -389,6 +396,14 @@ try {
   [IO.File]::WriteAllText($unsigned, "y`r`nn`r`ny`r`n")
   Copy-Replaced -Source "$dir\LFTP4WIN-updater.cmd" -Destination "$dir\unsigned.cmd" -Old '$good = Test-CygwinSignature' -New '$good = $true #'
   $run = Invoke-Case -Dir $dir -File 'unsigned.cmd' -InputFile $unsigned
+  # There is no skeleton to update here, so the updater may not ask, and not replace the installer with its settings.
+  $none = Join-Path $work 'none.txt'
+  [IO.File]::WriteAllText($none, "n`r`nn`r`n")
+  $was = (Get-FileHash -LiteralPath "$dir\LFTP4WIN-installer.cmd").Hash
+  $noCore = Invoke-Case -Dir $dir -File 'LFTP4WIN-updater.cmd' -InputFile $none
+  Test-That 'settings: the updater offers no update of a skeleton that is not there' {
+    $noCore.Exit -eq 0 -and $noCore.Text -notmatch 'core files' -and -not $noCore.Calls -and (Get-FileHash -LiteralPath "$dir\LFTP4WIN-installer.cmd").Hash -eq $was
+  }
   Test-That 'settings: and the updater, after a run of Cygwin setup' { $run.Setup -and $run.Exit -eq 0 -and -not (Test-OwnPermission $file) }
 
   $dir = New-Case -Folder 'proxy' -Setting @{ PROXY_HOST = 'proxy.invalid'; PROXY_PORT = '3128' }
@@ -503,6 +518,12 @@ try {
       $blind = Invoke-Case -Dir $dir -File 'no-shell.cmd' -InputFile $answers -Environment $noShell
       if ($blind.Text -notmatch 'PowerShell was not found') { Write-Host $blind.Text }
       $blind.Exit -eq 1 -and $blind.Text -match 'PowerShell was not found' -and $blind.Text -notmatch 'not signed' -and -not $blind.Setup
+    }
+    Test-That 'updater: nor when the check itself failed' {
+      Copy-Replaced -Source "$dir\LFTP4WIN-updater.cmd" -Destination "$dir\no-check.cmd" -Old '$setup = [IO.File]::OpenRead(' -New 'throw ''cannot look''; $setup = [IO.File]::OpenRead('
+      $blind = Invoke-Case -Dir $dir -File 'no-check.cmd' -InputFile $answers
+      if ($blind.Text -notmatch 'could not be checked') { Write-Host $blind.Text }
+      $blind.Exit -eq 1 -and $blind.Text -match 'could not be checked' -and $blind.Text -notmatch 'not signed' -and -not $blind.Setup -and -not (Get-ChildItem -LiteralPath "$dir\system\tmp" -Filter 'setup*')
     }
     Add-Planted -Dir $dir -Batch 'timeout', 'curl'
     $offline = Invoke-Case -Dir $dir -File 'LFTP4WIN-updater.cmd' -InputFile $answers -Environment @{ STANDIN_OFFLINE = 'yes' }

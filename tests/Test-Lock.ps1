@@ -57,6 +57,8 @@ try {
   Test-That 'says another install test is running' ($output -match 'Another install test is running')
 
   Write-Host '== Lock held, waiting allowed'
+  # Its checks fail, because the installer is a stand-in. On GitHub they would be in the summary of this job.
+  $env:GITHUB_STEP_SUMMARY = $null
   $waiting = Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList @(
     '-NoProfile', '-File', $testInstall, '-InstallerPath', $stub, '-InstallDir', (Join-Path $work 'waited'), '-LockTimeoutMinutes', '5'
   )

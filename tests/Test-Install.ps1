@@ -402,6 +402,7 @@ echo "probe-left=$left"
     'CLAUDE.md'
     'tools'
     '.gitattributes'
+    '.gitignore'
     'README.md'
     'LICENSE.txt'
     'help\troubleshooting - ownership - recycle bin.cmd'
@@ -474,7 +475,21 @@ echo "probe-left=$left"
     Remove-Item -LiteralPath $aptCyg
     $altered = Get-InstallPath 'system\tmp\altered-init.sh'
     $said = ''
+    # The user's own .bash_profile goes to a folder of theirs. What is in that folder and beside it is theirs too.
+    $theirs = Join-Path $tempRoot "lftp4win-theirs-$runId"
+    $site = Join-Path $theirs 'site'
+    $null = New-Item -ItemType Directory -Path $site, "$theirs\docs", (Get-InstallPath 'docs')
+    $theirFiles = @('.gitattributes', 'README.md', 'LICENSE.txt' | ForEach-Object { "$site\$_"; "$theirs\$_" }) + "$theirs\docs\mine.txt"
+    foreach ($file in $theirFiles) { [IO.File]::WriteAllText($file, 'mine') }
+    # What an update leaves in the install itself.
+    [IO.File]::WriteAllText((Get-InstallPath 'docs\left.md'), 'left')
+    [IO.File]::WriteAllText((Get-InstallPath 'README.md'), 'left')
+    $homeReadme = Get-InstallPath 'home\README.md'
+    Test-That 'the skeleton has a README.md in home, for this test' { Test-Path -LiteralPath $homeReadme }
+    $profileFile = Get-InstallPath 'home\.bash_profile'
+    $profileBytes = [IO.File]::ReadAllBytes($profileFile)
     try {
+      [IO.File]::AppendAllText($profileFile, "`ncd `"`$(cygpath -u '$site')`" && echo went=there`n")
       Copy-Replaced -Source (Get-InstallPath 'system\portable-init.sh') -Destination $altered -Old $aptCygHash -New ('0' * 64)
       Copy-Replaced -Source $altered -Destination $altered -Old 'LFTP4WIN-CORE/archive/master.zip' -New 'LFTP4WIN-CORE/archive/no-such-branch.zip'
       $env:CORE_UPDATE = 'yes'
@@ -483,10 +498,21 @@ echo "probe-left=$left"
       Write-Host "       $($_.Exception.Message)"
     } finally {
       Remove-Item -LiteralPath Env:CORE_UPDATE, $altered -ErrorAction SilentlyContinue
+      [IO.File]::WriteAllBytes($profileFile, $profileBytes)
     }
+    $lost = @($theirFiles | Where-Object { -not (Test-Path -LiteralPath $_) })
+    $lost | ForEach-Object { Write-Host "       gone: $_" }
+    Test-That 'a start deletes nothing outside the install, wherever the user''s own files for bash go' { $said -match 'went=there' -and -not $lost }
+    Test-That 'and still what an update leaves in the install' { -not (Test-Path -LiteralPath (Get-InstallPath 'docs')) -and -not (Test-Path -LiteralPath (Get-InstallPath 'README.md')) }
+    Remove-Item -LiteralPath $theirs -Recurse -Force -ErrorAction SilentlyContinue
     Test-That 'an apt-cyg that is another file is not kept' {
       $said -match 'apt-cyg could not be downloaded' -and -not (Get-ChildItem -LiteralPath (Split-Path $aptCyg) -Force)
     }
+    # The sync gives lftp what is in its settings, also when that is nothing. The documents say what comes of it.
+    $lftpSaid = @(Invoke-InstalledBash '-lc', 'printf ''set mirror:parallel-transfer-count \x22\x22\nset mirror:use-pget-n \x22\x22\nset -a\nquit\n'' | timeout 20 lftp 2>&1 | grep -E ''^set mirror:(parallel-transfer-count|use-pget-n) ''')
+    $lftpConf = @([IO.File]::ReadAllLines((Get-InstallPath 'system\etc\lftp.conf')) -match '^set mirror:(parallel-transfer-count|use-pget-n) ')
+    $lftpSaid | ForEach-Object { Write-Host "       $_" }
+    Test-That 'an empty setting of the sync leaves lftp.conf as it is' { $lftpConf.Count -eq 2 -and (($lftpSaid | Sort-Object) -join "`n") -ceq (($lftpConf | Sort-Object) -join "`n") }
     Test-That 'a skeleton that is not there changes nothing' {
       $said -match 'LFTP4WIN CORE could not be downloaded' -and (Test-Path -LiteralPath (Get-InstallPath 'system\etc\lftp.conf')) -and -not (Get-ChildItem -LiteralPath $InstallDir -Filter 'lftp4win_core.zip' -Recurse)
     }
@@ -638,6 +664,7 @@ echo "probe-left=$left"
     Test-Account -When 'after the update'
     if ($update.Exit -ne 0) { ($update.Text -split '\r?\n') | Select-Object -Last 25 | ForEach-Object { Write-Host "       $_" } }
     Remove-Item -LiteralPath $answers, $updateLog -ErrorAction SilentlyContinue
+    Test-That 'an update leaves README.md in home' { Test-Path -LiteralPath $homeReadme }
     # The updater also fetches the installer from GitHub.
     [IO.File]::WriteAllBytes($init, $initBytes)
     Copy-Item -LiteralPath $InstallerPath -Destination (Get-InstallPath 'LFTP4WIN-installer.cmd') -Force
@@ -746,6 +773,7 @@ echo "probe-left=$left"
         Test-That "${when}: the sync writes into the install" { Test-SyncFolder -Folder (Get-InstallPath $inside[1]) }
         if ($withTask) {
           Test-That "${when}: the task runs the sync of this folder" { (Get-SyncTaskPath) -eq $syncCommand }
+          Test-That "${when}: the start says that the task moved along" { $script:startText -match 'lftpsync task now runs' }
           Test-That "${when}: the rest of the task is as it was" { (Get-SyncTaskRest) -ceq $taskRest }
         }
       }

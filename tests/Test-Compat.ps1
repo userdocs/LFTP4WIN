@@ -81,6 +81,14 @@ $userFiles = @(
   'system\scripts\queue\jobs.sh'
 )
 
+# These too, but only since the exclude list names them. An update obeys the list
+# that is there before it, so the first one still replaces them.
+$laterUserFiles = @(
+  'system\applications\notepad\contextMenu.xml'
+  'system\applications\notepad\shortcuts.xml'
+  'system\applications\notepad\toolbarIcons.xml'
+)
+
 # In the skeleton, but not in an install. .core-cleanup removes them.
 $notInstalled = '^(\.gitattributes|LICENSE\.txt|README\.md|docs/.*|system/scripts/install\.iperf\.sh)$'
 
@@ -310,15 +318,23 @@ echo "probe-end=yes"
 
     Test-FromTerminal -When 'after the update'
     Test-NoOwnPermission -When 'after the update' -InstallDir $InstallDir
+    Test-That 'after the update: the .gitignore of the skeleton is gone' { -not (Test-Path -LiteralPath "$InstallDir\.gitignore") }
     Test-That 'after the update: the helper for the recycle bin is gone' { -not (Test-Path -LiteralPath "$InstallDir\help\troubleshooting - ownership - recycle bin.cmd") }
     Test-Start -When 'after the update, by double click' -Launcher 'Double Click Me - WinSCP Startup.cmd' -WindowLine 'start "" "%LFTP4WIN_ROOT%\applications\winscp\WinSCP.exe"'
 
+    foreach ($file in $laterUserFiles) { [IO.File]::AppendAllText((Join-Path $InstallDir $file), "`n<!-- the user's own line -->`n") }
+    $userFiles += $laterUserFiles
+    $userHashes = Get-UserFileHash
+
     Move-Item -LiteralPath $InstallDir -Destination $movedDir
     $InstallDir = $movedDir
+    # A .gitignore of the user's own is another file than the one that came with the skeleton.
+    [IO.File]::WriteAllText("$InstallDir\.gitignore", "mine`n")
     # The updater goes first, because it is the one that writes no mount table.
     Test-Update -When 'second update, in a renamed folder' -UserHashes $userHashes
     Test-FromTerminal -When 'after the second update'
     Test-NoOwnPermission -When 'after the second update' -InstallDir $InstallDir
+    Test-That 'after the second update: a .gitignore of the user is left alone' { [IO.File]::ReadAllText("$InstallDir\.gitignore") -eq "mine`n" }
   } else {
     ($install.Text -split '\r?\n') | Select-Object -Last 15 | ForEach-Object { Write-Host "       $_" }
   }
