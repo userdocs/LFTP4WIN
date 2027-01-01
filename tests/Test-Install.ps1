@@ -645,7 +645,7 @@ echo "probe-left=$left"
     Start-Install
     Test-NoOwnPermission -When 'after the update and a start' -InstallDir $InstallDir
     # An install lacks a package that apt-cyg needs. An update of Cygwin adds it, as README.md says.
-    $aptSaid = (Invoke-InstalledBash '-lc', 'apt-cyg --version 2>&1; echo "apt-exit=$?"') -join "`n"
+    $aptSaid = (Invoke-InstalledBash '-lic', 'apt-cyg --version 2>&1; echo "apt-exit=$?"') -join "`n"
     Write-Host "       $($aptSaid -replace '\r?\n', "`n       ")"
     Test-That 'apt-cyg runs after the update' { $aptSaid -match 'apt-exit=0' }
 
