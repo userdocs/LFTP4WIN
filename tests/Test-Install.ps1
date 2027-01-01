@@ -474,6 +474,41 @@ echo "probe-left=$left"
     }
     Test-MountTable -When 'after these starts'
 
+    # TRIAL for item 5, to be taken out again: a /tmp that keeps permissions of its own.
+    Write-Host ''
+    Write-Host '== Trial'
+    $fstab = Get-InstallPath 'system\etc\fstab'
+    $fstabText = [IO.File]::ReadAllText($fstab)
+    try {
+      [IO.File]::WriteAllText((Get-InstallPath 'system\etc\trial.sh'), @'
+mount | grep -v cygdrive
+umask
+cd /tmp; rm -rf t-*
+eval "$(ssh-pageant -q -a /tmp/t-agent)"; ssh-add -l; echo "agent exit $?"
+echo secret > t-file; mkdir -m 700 t-tmux; (umask 077; echo secret > t-private)
+printf '#!/bin/bash\necho script runs\n' > t-script; chmod 700 t-script; ./t-script
+ln -s t-file t-link; cat t-link
+stat -c '%a %n' t-*; find /tmp -type s
+for f in t-agent t-file t-private t-tmux; do echo "== $f"; icacls.exe "$(cygpath -w $f)" | head -n 14; done
+echo moved > t-move; mv t-move /etc/t-move && echo "mv out works"; rm -f /etc/t-move
+kill "$SSH_PAGEANT_PID"; rm -rf t-*
+'@.Replace("`r`n", "`n"))
+      $plain = "none /cygdrive cygdrive binary,noacl,posix=0,sparse,user 0 0`n"
+      $env:CYGWIN = 'winsymlinks:sys'
+      & "$env:SystemRoot\System32\icacls.exe" $InstallDir | Out-Host
+      foreach ($case in [ordered]@{ 'the old table' = $plain; 'the table now' = $fstabText; 'with a line for /tmp' = $fstabText + "/tmp /tmp ntfs bind,binary 0 0`n" }.GetEnumerator()) {
+        Write-Host "-- $($case.Key)"
+        [IO.File]::WriteAllText($fstab, $case.Value)
+        Invoke-InstalledBash '-lc', 'PATH=$PATH:$(cygpath -S); source /etc/trial.sh' 2>&1 | ForEach-Object { Write-Host "       $_" }
+      }
+    } catch {
+      Write-Host "       TRIAL STOPPED: $($_.Exception.Message)"
+    } finally {
+      Remove-Item -LiteralPath Env:CYGWIN -ErrorAction SilentlyContinue
+      [IO.File]::WriteAllText($fstab, $fstabText)
+      Remove-Item -LiteralPath (Get-InstallPath 'system\etc\trial.sh') -ErrorAction SilentlyContinue
+    }
+
     Write-Host ''
     Write-Host '== Updater'
     # Update Cygwin, without its package manager, and the skeleton. The skeleton is
