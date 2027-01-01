@@ -382,6 +382,13 @@ echo "probe-left=$left"
   Test-That 'the WinSCP launcher sets no user name' {
     [IO.File]::ReadAllText((Get-InstallPath 'Double Click Me - WinSCP Startup.cmd')) -notmatch 'USERNAME'
   }
+  # 'start' takes a first argument in quotes for the title of the window.
+  Test-That 'no launcher starts its program as a window title' {
+    $files = @(Get-ChildItem -LiteralPath $InstallDir, (Get-InstallPath 'automation'), (Get-InstallPath 'help'), (Get-InstallPath 'system\scripts') -Filter '*.cmd' -File)
+    $wrong = @($files | Where-Object { [IO.File]::ReadAllText($_.FullName) -match '(?im)^\s*@?start\s+"[^"\r\n]' })
+    if ($wrong) { Write-Host "  $($wrong.Name -join ', ')" }
+    $files.Count -ge 10 -and -not $wrong
+  }
 
   Write-Host ''
   Write-Host '== Nothing left behind that should not ship'
