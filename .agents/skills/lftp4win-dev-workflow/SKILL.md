@@ -14,12 +14,7 @@ Follow this on every backlog item so Gemini and Claude sessions stay in step.
 
 ## 2. Verify
 
-```powershell
-pwsh tools/dev/verify.ps1 <gate>      # while iterating
-pwsh tools/dev/verify.ps1             # every gate, before finishing a task
-```
-
-On `FAIL`, search the named log in `.verify/`.
+Nothing is run on the owner's PC. Push `modernise` and read the run on GitHub, as `AGENTS.md` section 3 says.
 
 ## 3. Working tree
 
@@ -39,4 +34,4 @@ git add -- <paths>
 git commit -m "<conventional commit message>"
 ```
 
-If the identity is wrong or a hook blocks the commit, stop and tell the user. Do not push: see `AGENTS.md` section 2.
+If the identity is wrong or a hook blocks the commit, stop and tell the user. Push `modernise` only: see `AGENTS.md` section 2.

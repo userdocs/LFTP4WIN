@@ -4,27 +4,11 @@ This is a deployment tool that allows you to install a portable and configured C
 
 The script is configured to install the required components automatically and you don't need to edit anything to get this to work out of the box. Just follow the installation instructions.
 
-If you require a specific setting to be modified, configuration options are set in the `LFTP4WIN-installer.cmd` using a text editor.
-
 ## Configuration
 
-There are some configuration options that you can change in the `LFTP4WIN-installer.cmd`. These are the only only options that should be modified.
+You do not need to change anything. To change a setting, open `LFTP4WIN-installer.cmd` in a text editor before you run it. The settings are the lines that start with `set`, between `CONFIG CUSTOMIZATION START` and `CONFIG CUSTOMIZATION END`, and the comment above each says what it does. There is one for a proxy, the packages, the mirror and the package cache, among others. Everything below them is the installer itself.
 
-```bat
-:: Show the packet manager if you need to specify a program version during installation instead of using the current release (default), like openssh 7.9 instead of 8.0 for Lftp.
-set CYGWIN_PACKET_MANAGER=
-
-:: Select the packages to be installed automatically - required packages for LFTP4WIN:bsdtar,bash-completion,curl,lftp,ssh-pageant,openssh
-set CYGWIN_PACKAGES=wget,ca-certificates,gnupg,bsdtar,bash-completion,curl,lftp,ssh-pageant,openssh,openssl,sshpass,procps-ng
-
-:: Install the LFTP4WIN Skeleton files to use lftp via WinSCP and Conemu. Installs Conemu, kitty, WinSCP, notepad++ and makes a few minor modifications to the default cygin installation.
-set INSTALL_LFTP4WIN_CORE=yes
-
-:: change the URL to the closest mirror https://cygwin.com/mirrors.html
-set CYGWIN_MIRROR=https://www.mirrorservice.org/sites/sourceware.org/pub/cygwin/
-```
-
-The settings are the lines that start with `set`, between `CONFIG CUSTOMIZATION START` and `CONFIG CUSTOMIZATION END`. Everything below them is the installer itself.
+The updater does not use these settings. When it updates `LFTP4WIN-CORE` it also replaces `LFTP4WIN-installer.cmd` with the newest one, so keep a copy of your settings.
 
 ## Installation
 
@@ -61,11 +45,11 @@ An updater from before this version does not check Cygwin's setup program. To ge
 
 `LFTP4WIN-import.cmd` - Imports your settings from another installation (2.0 or greater) by running this script and selecting the previous LFTP4WIN installation.
 
-`LFTP4WIN-installer.cmd` - The main installation script. Installing this again will reset everything.
+`LFTP4WIN-installer.cmd` - The main installation script. Running it again puts back the files that came with LFTP4WIN, also where you changed them, such as your WinSCP sessions and settings. Files that you added, such as keys and downloads, stay.
 
 `LFTP4WIN-terminal.cmd` - Starts a local terminal session in the home folder and loads your key files via  `kageant` if keys files are present.
 
-`LFTP4WIN-updater.cmd` - Updates Cygwin and `LFTP4WIN-CORE` with no settings lost.
+`LFTP4WIN-updater.cmd` - Updates Cygwin and `LFTP4WIN-CORE`, and keeps your settings in LFTP4WIN.
 
 ## Using LFTP4WIN
 
@@ -79,29 +63,21 @@ All major features are handled by custom commands you can use once connected aft
 
 Run the `LFTP4WIN-terminal.cmd` to access Cygwin bash via the ConEmu terminal.
 
-The installation installs `apt-cyg` a Cygwin `apt` style packet manager. Read more here.
+In Cygwin your user name is that of your Windows account.
+
+The first start downloads `apt-cyg`, a Cygwin `apt` style packet manager, when it is missing. It works once you have updated Cygwin with `LFTP4WIN-updater.cmd`, which adds a package it needs. Read more here.
 
 <https://github.com/kou1okada/apt-cyg>
 
 ## Updating
 
-You can updated the installation using this script - `LFTP4WIN-updater.cmd`
+Close the programs that run from the folder, then start `LFTP4WIN-updater.cmd`. It asks up to three questions. Press enter to take the default.
 
-It will present you two yes or no options.
+`Update Cygwin?` - `y` is the default. It updates the installed Cygwin packages.
 
-`Update Cygwin? [y|n]:` - `y` or `n`
+`Open Cygwin package manager?` - `n` is the default. Answer `y` to add or remove packages. It is asked only when you update Cygwin.
 
-`y` - This will start the Cygwin update process which leads to the second question.
-
-`n` - Will skip the Cygwin update and just skip to the `LFTP4WIN-CORE` update.
-
-`Open Cygwin packet manager? [y|n]:` - `y` or `n`
-
-`y` - This will open the Cygwin packet manger and allow you to add or remove packages.
-
-`n` - This will run the updater with no interaction. It will update installed and base components of the Cygwin installation.
-
-`LFTP4WIN-CORE` is always updated by pulling the repo from GitHub and unpacking over your existing installation.
+`Skip downloading core files?` - `y` is the default, and leaves `LFTP4WIN-CORE` as it is. Answer `n` to update it: the newest version is downloaded from GitHub and unpacked over your installation. Your settings, keys and downloads stay.
 
 ## Moving the folder
 
@@ -114,6 +90,28 @@ The task is left alone when LFTP4WIN is still in the old place too, as with a co
 A move from a folder that an older version was last started in is not noticed. Update first, start it once, and then move it.
 
 An updater made by an older version stops in a folder with a `)` in its name. Give the folder a name without one for the update, and its own name back afterwards. Do not run the installer there for this: it resets your settings.
+
+## What LFTP4WIN changes on your PC
+
+LFTP4WIN is installed in its own folder. It makes no shortcuts and does not change `PATH`. It leaves these in Windows:
+
+| What | When | How to remove it |
+| :--- | :--- | :--- |
+| A registry value with the path of the folder, under `Software\Cygwin\Installations` | Always. Cygwin writes it at each start. | `help\remove usb.cmd` or `help\remove from this pc.cmd` |
+| A scheduled task named `lftpsync` | Only when you use the WinSCP command `lftpsync setup` | `help\remove from this pc.cmd` |
+
+Run `remove usb.cmd` before you unplug a drive with LFTP4WIN on it. It also closes the programs of the folder. Run `remove from this pc.cmd` before you delete the folder, and then delete the folder yourself.
+
+These can stay behind:
+
+- The registry value of a place that the folder was in before. Run `remove usb.cmd` before you move the folder to avoid that.
+- What Windows and the included programs note down for themselves, such as lists of recent files.
+
+All LFTP4WIN folders on a PC share the one task. The last one that you set up is the one that runs.
+
+### Who can read the folder
+
+Your keys are in this folder, and so are the passwords that you save in WinSCP or for `lftpsync`. Anyone who can read the folder can use them. If other people use your PC, put LFTP4WIN in a folder that only you can open, such as one in your own user folder.
 
 ## Testing
 

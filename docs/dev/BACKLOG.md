@@ -25,7 +25,7 @@ The owner set this on 2026-12-30. The work is the installer, how it unpacks the 
 - **Earlier proposal:** the task of the archived plan that covered the same ground. Give it to phase 4 as one proposal beside the architects' own. It was never built, so nothing in it is proven.
 - **Known traps:** things measured or found on 2026-12-28 that a design must allow for.
 
-"The design" is `docs/dev/archive/superpowers/specs/2026-12-28-install-isolation-design.md`. The owner approved it on 2026-12-28. It is archived with the workflow that produced it, and it is still the requirement for milestone 1, except item 3, which the owner added on 2026-12-30.
+"The design" is `docs/dev/archive/superpowers/specs/2026-12-28-install-isolation-design.md`. The owner approved it on 2026-12-28. It is archived with the workflow that produced it, and it says why milestone 1 was made. Item 3 is not in it: the owner added that on 2026-12-30. `docs/dev/archive/milestone-1.md` says where items 4 to 7 left the design, and holds.
 
 "The plan" is `docs/dev/archive/superpowers/plans/2026-12-28-install-isolation.md`. It is not followed.
 
@@ -121,8 +121,6 @@ The owner set this on 2026-12-30. The work is the installer, how it unpacks the 
   - **Done when:** every gate passes in both repositories, and the owner has the list for the manual check.
   - **Earlier proposal:** plan task 8.
 
-Installing straight into a folder with a space in its name works since item 3, and the install test does it.
-
 ## Milestone 2: after isolation
 
 An outline only. The owner has not approved any of it, so each item starts at phase 1 with nothing decided.
@@ -167,9 +165,8 @@ Found while reading the code on 2026-12-28. None is an item yet. Fold one into t
 - The updater downloads a new `LFTP4WIN-installer.cmd` but never runs it, so the three generated files stay as they were at install time. Item 10 covers it.
 - The package list is in two places and differs: the skeleton's `system/.core-update-requirements` has `gnupg2`, `unzip`, `libjansson-devel`, `libjansson4` and `libiconv`, which the installer's `CYGWIN_PACKAGES` lacks. Item 11 covers it.
 - The start-up block (the environment, `portable-init.sh`, `kageant`) is written by the installer and repeated in the skeleton's `Double Click Me - WinSCP Startup.cmd`. The install test compares the list of variables in them. Item 10 covers the rest.
-- On a PC with more than one user, whoever can read the install folder can read the socket of `ssh-pageant` in `system\tmp` while a shell is open, and the `.ppk` files in `keys`. Shown on 2027-01-01 for the socket, also with the mount table from before item 5. Item 8 should say in `README.md` that the folder must then be one only its user can read.
 - An install from before item 1 has its folder in the registry. Cygwin's setup, started by hand without `--root`, finds the folder there, reads its `fstab` and should then offer `\` (found by reading, 2027-01-01). Nothing of ours starts it that way. The helpers of item 7 remove the value.
-- `apt-cyg` ends with "You must install wget, tar, gawk and libiconv" in a fresh install on GitHub, with the old mount table too (2027-01-01). `libiconv` is not in `CYGWIN_PACKAGES`. Item 11 covers it.
+- `apt-cyg` does not work in a fresh install: `libiconv` is not in `CYGWIN_PACKAGES`. An update of Cygwin adds it, and `README.md` says so. Item 11 covers it.
 - `system/.core-update-excludes` names every path under `LFTP4WIN-CORE-master/`, so it only fits the `master` zip.
 - `README.md` says the terminal is ConEmu when the default is mintty. That belongs to the item under "Set aside by the owner".
 - `tests/Test-Compat.ps1` tests the update of the skeleton with the updater of an old install. It does not update Cygwin itself. `tests/Test-Install.ps1` does, with the updater of the installer under test.
@@ -178,15 +175,16 @@ Found while reading the code on 2026-12-28. None is an item yet. Fold one into t
 - The updater does not work in a folder with `!` in its name: it is batch with delayed expansion. Updaters written before item 6 stop at a `)` too, and they are never replaced. It also says it succeeded when `portable-init.sh` could not download. Item 10 covers both.
 - The terminal launcher does not work in a folder with `&` in its name, and neither does the skeleton's `Double Click Me - WinSCP Startup.cmd`: both write `set NAME=%~dp0...` without quotes. The installer itself does work there. Design 2 leaves such names out.
 - With `TERMINAL` set to `wt`, the terminal launcher starts `wt` by its bare name, so a `wt.exe` beside the launcher would run in its place. Item 10 covers it.
-- `README.md` says the updater asks two questions and always updates the skeleton. It asks a third, "Skip downloading core files?", and yes is the default. Item 8 covers it.
 - An `apt-cyg` that an older install fetched, unchecked, stays as it is after a new install over it.
-- Found on 2026-12-29 by reading, not run: `system/.core-cleanup` removes `../docs`, `../README.md`, `../LICENSE.txt` and `../.gitattributes` relative to the working directory. Cygwin's `/etc/profile` changes to `$HOME` first, unless `CHERE_INVOKING` is set outside. With it set, those paths are beside wherever the launcher was started. `CHERE_INVOKING` is not in the design's list of outside variables. Item 5 covers it.
-- `system/.core-cleanup` deletes those four also when they are the user's own, at every start. Since item 3 the installer no longer unpacks them, so the four lines are needed only for updates: the updater, new or old, still unpacks them.
+- `system/.core-cleanup` deletes `docs`, `README.md`, `LICENSE.txt` and `.gitattributes` in the install folder also when they are the user's own, at every start. Since item 3 the installer no longer unpacks them, so the four lines are needed only for updates: the updater, new or old, still unpacks them.
 
 ## The owner's steps
 
 These need no run of feature-dev, and no agent does them unasked.
 
 - **Pushing to `master`.** `modernise` is pushed in both repositories since 2027-01-01, `master` is not. Design 10 gives the order: the installer's commits up to and including item 2 reach `master` before the skeleton's, because the skeleton's workflow needs `tests/Test-Install.ps1` and `tests/Test-Compat.ps1` on the installer branch it pairs with. Item 4 works for users in either order, but the installer's tests on `master` fail until the skeleton's part is there, so the skeleton goes first.
-- **Still to do after the first push:** download the skeleton's branch zip and confirm that `export-ignore` leaves the same files out as `git archive` does.
-- **The manual check** in design 9, once milestone 1 is built.
+- **The check by hand** (design 9), once, in a user account on Windows that has never had LFTP4WIN. It shows what the included programs leave in the registry, which no test sees.
+  1. In `regedit`, export `HKEY_CURRENT_USER\Software` to `before.reg`.
+  2. Install LFTP4WIN. Start `Double Click Me - WinSCP Startup.cmd`, and open a server. From WinSCP open the terminal, KiTTY and Notepad++. Close everything.
+  3. Run `help\remove from this pc.cmd`.
+  4. Export the same key to `after.reg` and compare the two files. Any new key of Cygwin, KiTTY, PuTTY, WinSCP, ConEmu or Notepad++ is a finding.

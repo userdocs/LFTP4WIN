@@ -49,7 +49,7 @@ if /i "%~1"=="--debug" set "LFTP4WIN_DEBUG=yes"
 set PROXY_HOST=
 set PROXY_PORT=8080
 
-:: Show the packet manager if you need to specify a program version during installation instead of using the current release (default), like openssh 7.9 instead of 8.0 for Lftp.
+:: Set to 'yes' to open Cygwin's package manager during the installation, to add packages or to pick another version than the current one.
 set CYGWIN_PACKET_MANAGER=
 
 :: Select the packages to be installed automatically - required packages for LFTP4WIN:bsdtar,bash-completion,curl,lftp,ssh-pageant,openssh
@@ -58,7 +58,7 @@ set CYGWIN_PACKAGES=wget,ca-certificates,gnupg,bsdtar,bash-completion,curl,lftp,
 :: Install the LFTP4WIN Skeleton files to use lftp via WinSCP and Conemu. Installs Conemu, kitty, WinSCP, notepad++ and makes a few minor modifications to the default cygin installation.
 set INSTALL_LFTP4WIN_CORE=yes
 
-:: The LFTP4WIN-CORE zip archive to install. Set LFTP4WIN_CORE_URL in the environment before running to install another branch, a commit or a local file:/// archive.
+:: The LFTP4WIN-CORE zip archive to install. Set LFTP4WIN_CORE_URL in the environment before running to install another branch, a commit or a local file:/// archive. The updater always takes master.
 if not defined LFTP4WIN_CORE_URL set LFTP4WIN_CORE_URL=https://github.com/userdocs/LFTP4WIN-CORE/archive/master.zip
 
 :: change the URL to the closest mirror https://cygwin.com/mirrors.html
