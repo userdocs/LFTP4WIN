@@ -13,10 +13,25 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`.
 
 ## Current state
 
-- **Item in hand:** none.
+- **Item in hand:** item 7, removing what an install leaves outside, started by the owner on 2027-01-01. Phase 4: proposals are being worked out. No code is written.
 - **Last completed:** item 6, permissions and moving the folder, on 2027-01-01. It is on `modernise` in both repositories and not on `master`.
 - **Models:** the owner said on 2026-12-31 that nothing runs on Fable. The session runs on Opus and writes the code, and subagents follow the routing table in `CLAUDE.md`.
-- **Next:** item 7, removing what an install leaves outside, when the owner says so.
+- **Next:** the owner chooses an approach for item 7.
+
+## Item 7: what was found, and the direction
+
+- **Phase 3, decided by the owner on 2027-01-01:**
+  - **`help/remove usb.cmd` keeps the schedule.** It closes this folder's programs and removes its registry value. A separate helper, for getting rid of LFTP4WIN, also deletes the `lftpsync` task. This changes design 7.8, where unplugging deleted the task too.
+  - **Agreed by name:** `system/applications/winscp/winscp_lftpsync_setup.WinSCPextension.sh` is changed so that it finds the task tool without a fixed `C:`, and so that ONLOGON works. Only the lines that call the task tool and the message after them. No other file of the WinSCP layer.
+  - **`remove usb.cmd` asks one yes/no question, and only when `lftp` or WinSCP of this folder is running**, because closing them cuts off a download.
+- **Found by reading on 2027-01-01, nothing run:**
+  - Our own code leaves three things outside: the `Installations` value, written again at each start; `setup\rootdir` from installs made before item 1, which their updaters still write; and the task, when the user makes one.
+  - Today's helper names eight programs and misses `lftp`, `mintty`, VSCode and the rest of ConEmu. The help texts show a list of ten, with `lftp` and `curl`, that the file does not have.
+  - A program belongs to this folder when its path starts with the folder and a backslash, in any case. Windows should not say where a program runs from when it was started as administrator and the helper was not (not tried).
+  - The registry holds the real path, with junctions followed. `/.install-place` holds the same after a start. `Move-SyncTask` in `.core-cleanup` has the test for whose task it is.
+  - The one task name is shared by all installs: "lftpsync setup" takes another install's task over, and its reset and `automation/5` delete it, without looking.
+  - `tests/Test-Install.ps1` replaces the text `/cygdrive/c/Windows/System32/SchTasks /Create` of the WinSCP file in two places.
+  - Portable programs may leave something of their own, such as jump lists and `HKCU\Console\ConEmu`. Nothing tests that, because no test opens a window.
 
 ## Item 6: what was found, and the direction
 
