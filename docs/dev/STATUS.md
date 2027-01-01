@@ -5,7 +5,7 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`.
 - **Nothing starts until the owner says so.** The owner said this on 2026-12-29. It covers starting a backlog item, and going from one phase of an item to the next where that phase waits for the owner.
 - **Nothing is run on the owner's PC: use GitHub Actions.** The owner said this on 2026-12-31: no Cygwin installs there, and no windows that pop up. So no test, no gate of `verify.ps1` and no probe that starts a program is run there; an agent only reads and edits files and uses Git. The tests run in `.github/workflows/test-install.yml`, once the owner allows the push. This stands in place of "run the gates before each commit" in both `AGENTS.md` files and in `CLAUDE.md`.
 - **Workflow:** the `feature-dev` plugin, one backlog item at a time. The owner chose it on 2026-12-29 in place of the superpowers workflow, which is archived in `docs/dev/archive/superpowers/`.
-- **Backlog:** `docs/dev/BACKLOG.md`: twelve items in two milestones. Items 1 to 4 are done. The owner asked on 2026-12-30 for the installer to be brought in line with current PowerShell, unattended as now, with no feature lost except obsolete ones such as 32-bit, and with security first: that is item 3, and the items after it moved up by one. Taking ConEmu out is not one of them: the owner asked for it on 2026-12-29 and set it aside on 2026-12-30, to handle later. What was found about it is kept under "Set aside by the owner" in the backlog, and no agent starts it.
+- **Backlog:** `docs/dev/BACKLOG.md`: twelve items in two milestones. Items 1 to 5 are done. The owner asked on 2026-12-30 for the installer to be brought in line with current PowerShell, unattended as now, with no feature lost except obsolete ones such as 32-bit, and with security first: that is item 3, and the items after it moved up by one. Taking ConEmu out is not one of them: the owner asked for it on 2026-12-29 and set it aside on 2026-12-30, to handle later. What was found about it is kept under "Set aside by the owner" in the backlog, and no agent starts it.
 - **Scope, set by the owner on 2026-12-30:** the installer, how it unpacks the skeleton, and the Cygwin environment an install ends with. The WinSCP custom commands and the scripts they run are not changed and must keep working. The rule is in both `AGENTS.md` files and at the top of the backlog.
 - **Active branch:** `modernise` in both repositories, pushed to GitHub since 2027-01-01, when the owner allowed it. `master` is not pushed to.
 - **Focus, agreed with the owner on 2026-12-28:** keep the Cygwin install to its own folder, in Cygwin's own way where there is one.
@@ -13,10 +13,10 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`.
 
 ## Current state
 
-- **Item in hand:** item 5, started by the owner on 2027-01-01. Phase 6: built, pushed to `modernise`, and reviewed. The findings are with the owner.
-- **Last completed:** item 4, the user inside Cygwin is the Windows account, on 2027-01-01. It is on `modernise` in both repositories and not on `master`.
+- **Item in hand:** none.
+- **Last completed:** item 5, the environment of an install, on 2027-01-01. It is on `modernise` in both repositories and not on `master`.
 - **Models:** the owner said on 2026-12-31 that nothing runs on Fable. The session runs on Opus and writes the code, and subagents follow the routing table in `CLAUDE.md`.
-- **Next:** the owner decides what happens to the findings of item 5.
+- **Next:** item 6, permissions and moving the folder, when the owner says so.
 
 ## Item 5: what was found, and the direction
 
@@ -25,19 +25,23 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`.
   - The installer writes the whole mount table once, naming no folder, and the skeleton ships the same file. The launchers lose their `fstab` block and its `sed` step.
   - `system/.core-cleanup` puts the table right in installs whose old launcher still writes one line.
   - The launchers set `CYGWIN=winsymlinks:sys` and clear `XDG_*`, `LFTP_HOME`, `CURL_HOME`, `BASH_ENV`, `ENV` and `CHERE_INVOKING`. `GROUP` and `GRP` go, `SHELL` stays.
-  - `system/etc/bash.bashrc` does the same for interactive shells, so the scheduled sync has it with `lftpsync.cmd` unchanged. `help\start - vscode.cmd` is not changed either.
+  - `system/etc/bash.bashrc` does the same for login shells, so the scheduled sync has it with `lftpsync.cmd` unchanged. `help\start - vscode.cmd` is not changed either.
 - **Read in Cygwin's `mount.cc`, and shown to work on GitHub on 2027-01-01, also in a renamed folder:**
   - A root line needs no path: `/ / ntfs override,bind,binary,noacl 0 0`. `bind` looks `/` up in the table so far, which has the folder of the DLL, and `override` lets it replace that entry. Such a file stays right after a move, and needs no care for spaces and accents. It departs from design 7.3, which writes the full path at every start.
   - The design's two lines leave `/usr/bin` and `/usr/lib` without `noacl`: Cygwin adds those two by itself, with no such flag. They need lines of their own.
   - `fstab` is read by the first process, and the others share its table, so a second start does not see a changed file.
-- **Phase 6, findings of 2027-01-01, not decided yet:**
-  - `noacl` on `/tmp` takes the permissions of its own from the socket of `ssh-pageant`: on a shared PC, whoever can read the install folder could use the loaded keys. tmux refuses its folder there. A line for `/tmp` without `noacl` may cure both; it needs a trial first, which also looks at how well the socket was protected before.
-  - `bash.bashrc` clears the variables in every interactive shell. What a user exports in `~/.bash_profile` is then lost in the shells that two WinSCP commands open. Login shells only would do.
-  - Tests: `HOME` set outside is `C:\Windows`, which must be a throwaway folder; one check cannot fail; two do not say which launcher they use; the lists of variables in the three launchers are not compared, nor the task of `ConEmu.xml` with the copy in the test.
-  - Text: the comment in `fstab` should say that a start puts the file back. Both `AGENTS.md` files and the backlog describe the old design.
-  - An install from before item 1 has its folder in the registry. Cygwin's setup, started by hand without `--root`, then offers `\` as the folder.
-- **Who touches `system/etc`:** `fstab` (shipped by the skeleton, written by the installer, rewritten by the terminal launcher and `Double Click Me`), `nsswitch.conf` (item 4), `bash.bashrc` (the skeleton's; it sets `PATH` itself in interactive shells), `setup/setup.rc` (`portable-init.sh`). An update unpacks the shipped `fstab` over the written one.
-- **What launchers set:** the terminal, the updater and `Double Click Me` set `PATH`, `HOME`, `GROUP`, `GRP` and `SHELL`. `lftpsync.cmd`, `automation/1` and `2` and the help files set nothing, and ConEmu's task sets `HOME` and `PATH`. None sets `CYGWIN`.
+- **Phase 6, findings of 2027-01-01. The owner had all of them fixed the same day, after a trial of `/tmp` on GitHub:**
+  - **`/tmp` has a line of its own, with permissions.** On `noacl`, `mktemp -d` gave 755 and not 700, and tmux should refuse its folder. The line needs `override` and `acl`: with `bind,binary` alone Cygwin copies the flags of `/`. It is as it was before item 5.
+  - **The socket of `ssh-pageant` was never private** in a folder that other users can read: `BUILTIN\Users` could read it with the old table too. Item 5 neither caused nor cures that. It is under "Loose ends" in the backlog.
+  - **On a `noacl` mount `mkdir -m 700` fails** and makes the folder all the same; `chmod` and `tar` work.
+  - **A file written by its Windows path never gets permissions from Cygwin** (`path.cc`, and a check), so the setup program that an updater downloads to `system\tmp` can be run.
+  - `bash.bashrc` clears the variables in login shells only. A shell opened in another keeps what `~/.bash_profile` has set; two WinSCP commands open one.
+  - In `tests/Test-Install.ps1`, a `$name` inside the block given to `Test-That` is the name of the check. Work such a value out first.
+  - Kept: the skeleton's own `system/etc/fstab`, though `.core-cleanup` would write the same file after an update.
+- **Order for `master`:** the skeleton first. With the new installer and the older skeleton an update puts the older table back until the skeleton is there; that install works as before item 5.
+- **Not tried:** FAT32 and exFAT. Cygwin's source gives the word `ntfs` in the table no meaning.
+- **Who touches `system/etc`:** `fstab` (the installer, an update, and `.core-cleanup` when it is another), `nsswitch.conf` (item 4), `bash.bashrc` (the skeleton's; it sets `PATH` itself in interactive shells), `setup/setup.rc` (`portable-init.sh`).
+- **What launchers set:** the terminal, the updater and `Double Click Me` set `PATH`, `HOME`, `SHELL` and `CYGWIN`, and clear the list. `lftpsync.cmd`, `automation/1` and `2` and the help files set nothing, and ConEmu's task sets `HOME` and `PATH`.
 - **What is read:** two WinSCP commands run `"${SHELL}"`, so it stays set. Nothing reads `GROUP` or `GRP`. `portable-init.sh` needs `LFTP4WIN_ROOT` and `CORE_UPDATE`.
 
 ## Item 4: what was found, and the proposals
@@ -144,6 +148,7 @@ Found in phase 2, on 2026-12-31. **Tried** means it was run, the rest was read.
 
 ## Latest verification
 
+- 2027-01-01, item 5 as finished, on GitHub. Here: `install` (157 of 157), `compat` (87 of 87), `features` (118 of 118), `download` (34 of 34 in each PowerShell) and `outside` pass. Skeleton: `install` and `compat` pass with the same counts. Each new check for a fault in the code failed before its fix. No workflow file changed. `lock` was not run: it is in no workflow.
 - 2027-01-01, item 4 as finished, on GitHub, the first item tested there. Here (`aff69c1`): `install` (74 of 74), `compat` (80 of 80), `features` (108 of 108), `download` (34 of 34 in each PowerShell) and `outside` pass. Skeleton (`d407042`, with that installer): `install` and `compat` pass with the same counts. The install is made in a folder with a space and an accent in its name, and the older install is moved to one with an accent. Each new check for a fault in the code failed before its fix. No workflow file changed. `lock` was not run: it is in no workflow.
 - 2026-12-31, item 3 as finished, each repository on its own. Here: `install` (60 of 60), `compat` (72 of 72), `features` (103 of 103), `download` (34 of 34 in each PowerShell), `lock`, `outside` and `actions` pass. Skeleton: `install`, `compat` and `actions` pass with the same counts. Each new check for a fault in the code failed before its fix. Before the review, a real install with Windows PowerShell made unavailable passed 59 of 59 on PowerShell 7.7.1, and with each of 18 protections taken out in turn a test failed. `zizmor` 1.34.0 finds nothing in either workflow, run offline. The workflows have not run on GitHub.
 - 2026-12-31, item 2 as finished, each repository on its own. Here: `install` (52 of 52), `compat` (72 of 72), `lock`, `outside` and `actions` pass. Skeleton: `install`, `compat` and `actions` pass, with the same counts. On clones of the skeleton with breaks in them, under Windows PowerShell, each break makes its own checks fail and no others, a lost `PATH` and an exclude list that names too much among them. `zizmor` 1.34.0 finds nothing in either workflow. The workflows have not run on GitHub.
