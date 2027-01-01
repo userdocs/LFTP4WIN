@@ -13,10 +13,10 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`.
 
 ## Current state
 
-- **Item in hand:** item 4, the user inside Cygwin is the Windows account. The owner said "continue" on 2026-12-31. The owner chose the smallest change and said to start on 2027-01-01. Phase 5: the change is written and pushed.
+- **Item in hand:** item 4, the user inside Cygwin is the Windows account. The owner said "continue" on 2026-12-31. The owner chose the smallest change and said to start on 2027-01-01. Phase 6: the change is pushed and reviewed, and the findings are with the owner. It must not reach `master` as it is: see the first finding.
 - **Last completed:** item 3, the installer in current PowerShell, on 2026-12-31. The owner had every finding of its review fixed.
 - **Models:** the owner said on 2026-12-31 that nothing runs on Fable. The session runs on Opus and writes the code, and subagents follow the routing table in `CLAUDE.md`.
-- **Next:** every job of item 4 passes on GitHub, then its review (phase 6).
+- **Next:** the owner decides what happens to the findings of item 4.
 
 ## Item 4: what was found, and the proposals
 
@@ -28,6 +28,11 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`.
   - `WinSCP.exe` started by itself, not through `Double Click Me`, has no `HOME` either. The commands that call a bare `bash` need the launcher's `PATH`, so they should already fail there. The others, such as the quick terminal, would get the Windows profile as home. Not tried.
 - **Tried:** Windows Terminal 1.25 passes the launcher's `HOME` on to a new tab, also in a window that was opened without it. So the `wt` choice in the WinSCP commands is safe.
 - **Chosen by the owner on 2026-12-31: the smallest change.** Old `passwd` and `group` files stay, unread, and a check keeps the two copies of `nsswitch.conf` equal. `WinSCP.exe` started by itself is not covered. The tests are pushed first and seen to fail on GitHub, then the change.
+- **Phase 6, findings of 2027-01-01, not fixed yet:**
+  - **An accent in the folder's path gives the account the wrong home.** Shown on GitHub: `ssh` no longer reads the user's settings, in a new install and in an older one after its update. With `db_home: env`, Cygwin's first process reads `HOME` in the code page of Windows and takes it for UTF-8. The `passwd` file did not have this fault. The cure is to write the path itself as `db_home` at every start, which departs from design 6.1. `system/.core-cleanup` runs at every start of an older install too. Nothing would then need `HOME` to find its home, `WinSCP.exe` started by itself and VSCode included.
+  - The `HOME` that `help\start - vscode.cmd` now sets also hides the user's own `.gitconfig` from the git in VSCode. Read, not tried.
+  - Tests: the check that both `nsswitch.conf` are equal passes when the skeleton has none; a server accepted once and then refused passes in `Test-Download.ps1`; a changed VSCode file ends the install test with no report; the group is not checked.
+  - Leftovers: the `mkgroup` and `bash` stand-ins in `Test-Features.ps1`, and lines here and in the backlog that say nothing is pushed or that the user name is not checked.
 - **Both proposals:** the installer writes the same `nsswitch.conf` as the skeleton, after Cygwin's setup and before the first Cygwin program it starts, and gives setup the folder's `HOME`. The launchers lose their `USERNAME` line. `SHELL`, `GROUP` and `GRP` stay for item 5.
   - Smallest: old `passwd` and `group` files stay where they are, unread.
   - Most robust: a reinstall deletes them, and the older-install test also runs the new installer over the old install.
