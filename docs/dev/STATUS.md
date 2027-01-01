@@ -13,10 +13,10 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`.
 
 ## Current state
 
-- **Item in hand:** item 7, removing what an install leaves outside, started by the owner on 2027-01-01. Phase 4: the proposals are with the owner. No code is written.
+- **Item in hand:** item 7, removing what an install leaves outside, started by the owner on 2027-01-01. Phase 5, begun on 2027-01-01: the open points are tried on GitHub first.
 - **Last completed:** item 6, permissions and moving the folder, on 2027-01-01. It is on `modernise` in both repositories and not on `master`.
 - **Models:** the owner said on 2026-12-31 that nothing runs on Fable. The session runs on Opus and writes the code, and subagents follow the routing table in `CLAUDE.md`.
-- **Next:** the owner chooses an approach for item 7.
+- **Next:** the trials, then the tests, then the change.
 
 ## Item 7: what was found, and the direction
 
@@ -27,7 +27,7 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`.
 - **Phase 4, the proposals of 2027-01-01.** In all of them `remove usb.cmd` is batch with a PowerShell part, like the ownership helper; a second, tiny file calls it with a switch that also deletes the task; only programs under `system\` are closed; the question is answered with `y` or nothing happens; the task tool is found with `cygpath -S`; and the new checks run on GitHub only, after the outside compare.
   - Smallest: the helper puts a marker file in its own `system`, and a program, registry value or task is this install's when the marker is found above its path. No path is compared, so links, `subst`, a drive root and `LFTP4WIN2` need no care. Everything is stopped by force, up to ten rounds.
   - Most robust: paths are resolved through Windows with `Add-Type`. Programs are asked to close first, editors are never forced, and the password files that a forced stop leaves (`home\lftpvar.txt`, `system\tmp\.password`) are deleted.
-  - Recommended: the smallest, with those three things of the robust one.
+  - **Chosen by the owner on 2027-01-01, small and careful:** the smallest, with those three things of the robust one.
   - The plan of December: a `.ps1` in `system` and two callers. It compares text, so a link or a drive root goes wrong, and it forces everything.
   - **To try on GitHub first:** an ONLOGON task for a user who is no administrator, for their own account only, with `schtasks /RU`, `/XML` and the COM interface; the path Windows gives for a program started through `subst` or a junction, and for one that runs as administrator; a copied `ping.exe`.
 - **Found by reading on 2027-01-01, nothing run:**
