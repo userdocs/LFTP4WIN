@@ -13,7 +13,7 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`.
 
 ## Current state
 
-- **Item in hand:** item 7, removing what an install leaves outside, started by the owner on 2027-01-01. Phase 4: proposals are being worked out. No code is written.
+- **Item in hand:** item 7, removing what an install leaves outside, started by the owner on 2027-01-01. Phase 4: the proposals are with the owner. No code is written.
 - **Last completed:** item 6, permissions and moving the folder, on 2027-01-01. It is on `modernise` in both repositories and not on `master`.
 - **Models:** the owner said on 2026-12-31 that nothing runs on Fable. The session runs on Opus and writes the code, and subagents follow the routing table in `CLAUDE.md`.
 - **Next:** the owner chooses an approach for item 7.
@@ -24,6 +24,12 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`.
   - **`help/remove usb.cmd` keeps the schedule.** It closes this folder's programs and removes its registry value. A separate helper, for getting rid of LFTP4WIN, also deletes the `lftpsync` task. This changes design 7.8, where unplugging deleted the task too.
   - **Agreed by name:** `system/applications/winscp/winscp_lftpsync_setup.WinSCPextension.sh` is changed so that it finds the task tool without a fixed `C:`, and so that ONLOGON works. Only the lines that call the task tool and the message after them. No other file of the WinSCP layer.
   - **`remove usb.cmd` asks one yes/no question, and only when `lftp` or WinSCP of this folder is running**, because closing them cuts off a download.
+- **Phase 4, the proposals of 2027-01-01.** In all of them `remove usb.cmd` is batch with a PowerShell part, like the ownership helper; a second, tiny file calls it with a switch that also deletes the task; only programs under `system\` are closed; the question is answered with `y` or nothing happens; the task tool is found with `cygpath -S`; and the new checks run on GitHub only, after the outside compare.
+  - Smallest: the helper puts a marker file in its own `system`, and a program, registry value or task is this install's when the marker is found above its path. No path is compared, so links, `subst`, a drive root and `LFTP4WIN2` need no care. Everything is stopped by force, up to ten rounds.
+  - Most robust: paths are resolved through Windows with `Add-Type`. Programs are asked to close first, editors are never forced, and the password files that a forced stop leaves (`home\lftpvar.txt`, `system\tmp\.password`) are deleted.
+  - Recommended: the smallest, with those three things of the robust one.
+  - The plan of December: a `.ps1` in `system` and two callers. It compares text, so a link or a drive root goes wrong, and it forces everything.
+  - **To try on GitHub first:** an ONLOGON task for a user who is no administrator, for their own account only, with `schtasks /RU`, `/XML` and the COM interface; the path Windows gives for a program started through `subst` or a junction, and for one that runs as administrator; a copied `ping.exe`.
 - **Found by reading on 2027-01-01, nothing run:**
   - Our own code leaves three things outside: the `Installations` value, written again at each start; `setup\rootdir` from installs made before item 1, which their updaters still write; and the task, when the user makes one.
   - Today's helper names eight programs and misses `lftp`, `mintty`, VSCode and the rest of ConEmu. The help texts show a list of ten, with `lftp` and `curl`, that the file does not have.
