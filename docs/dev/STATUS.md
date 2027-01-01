@@ -13,10 +13,10 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`.
 
 ## Current state
 
-- **Item in hand:** item 6, permissions and moving the folder, started by the owner on 2027-01-01. Phase 4: three proposals were put to the owner on 2027-01-01. No code is written.
+- **Item in hand:** item 6, permissions and moving the folder, started by the owner on 2027-01-01. Phase 5, begun on 2027-01-01: the open points are tried on GitHub first.
 - **Last completed:** item 5, the environment of an install, on 2027-01-01. It is on `modernise` in both repositories and not on `master`.
 - **Models:** the owner said on 2026-12-31 that nothing runs on Fable. The session runs on Opus and writes the code, and subagents follow the routing table in `CLAUDE.md`.
-- **Next:** the owner chooses an approach for item 6.
+- **Next:** the trials, then the tests, then the change.
 
 ## Item 6: what was found, and the direction
 
@@ -26,7 +26,7 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`.
 - **Told to the owner, who has not objected:** the recycle bin helper is removed.
 - **Phase 4, the proposals of 2027-01-01.** In all of them the installer resets before the first start, `.core-cleanup` resets at the next start after setup has run, `system\tmp` keeps what is in it, the updater's three `echo` lines are fixed, and PowerShell's `Set-ScheduledTask -Action` moves the task when it names the old folder and nothing is there any more.
   - Smallest: an empty marker for the reset; the old place is read from `nsswitch.conf` before it is rewritten. One try for the task. A folder with a `#`, and a reinstall after a move, lose the old place.
-  - Recommended: the same, but the marker holds the folder's path, so one file serves the reset and the move, and the task is tried again at the next start when it failed.
+  - **Chosen by the owner on 2027-01-01, one small file:** the same, but the marker holds the folder's path, so one file serves the reset and the move, and the task is tried again at the next start when it failed.
   - Most robust: two files, one with the volume and file number of the folder, so that a changed drive letter is seen too; after a move it also resets the folder itself, and with that what a user set there.
   - The download folder is stored as `local_dir=''"$HOME"'/../downloads/'`, which does not depend on the current folder. Tried as text: names with a space, a quote, an accent, brackets and `&`, inside and outside the install. The robust proposal's own line had one quote too many.
   - **To try on GitHub first:** `icacls /t /l` and `takeown /skipsl` at a junction; whether `/var/log/setup.log.full` is new after every run of setup; `Set-ScheduledTask` as a user who is no administrator, for each schedule; a task in a folder with brackets; a path over 260 characters.

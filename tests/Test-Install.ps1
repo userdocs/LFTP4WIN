@@ -284,6 +284,19 @@ echo "probe-left=$left"
   $links | Select-Object -First 5 | ForEach-Object { Write-Host "       $($_.FullName)" }
   Test-That 'every link is one that survives a copy' { -not $links.Count }
 
+  function Show-Own {
+    param([string]$When)
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $own = @(Get-OwnPermissionItem -InstallDir $InstallDir)
+    Write-Host ("TRIAL {0}: {1} with permissions of their own, looked at in {2:n1} s" -f $When, $own.Count, $clock.Elapsed.TotalSeconds)
+    $own | Group-Object { ($_ -split '\\')[1..2] -join '\' } | Sort-Object Count -Descending | Select-Object -First 14 | ForEach-Object { Write-Host "TRIAL    $($_.Count) $($_.Name)" }
+    foreach ($file in 'var\log\setup.log.full', 'var\log\setup.log', 'etc\setup\installed.db', 'etc\setup\setup.rc', 'etc\setup\timestamp') {
+      $there = Get-Item -LiteralPath (Get-InstallPath "system\$file") -Force -ErrorAction SilentlyContinue
+      Write-Host "TRIAL    $file $(if ($there) { $there.LastWriteTimeUtc.ToString('HH:mm:ss.fff') } else { 'is not there' })"
+    }
+  }
+  Show-Own 'as installed'
+
   Write-Host ''
   Write-Host '== Files the installer generates'
   foreach ($file in 'LFTP4WIN-terminal.cmd', 'LFTP4WIN-updater.cmd', 'system\portable-init.sh') {
@@ -510,6 +523,10 @@ echo "probe-left=$left"
     $said | ForEach-Object { Write-Host "       $_" }
     Test-That 'a shell in a shell keeps what the user set in ~/.bash_profile' { $said -ccontains 'kept=/mine /mine winsymlinks:sys disable_pcon' }
 
+    Show-Own 'after many starts'
+    Invoke-InstalledBash '-lc', 'ls -lad /* /.[!.]*; PS="$(cygpath -S)/icacls.exe"; for i in 1 2; do time for item in /* /.[!.]*; do [[ $item == /proc || $item == /cygdrive || $item == /tmp ]] && continue; t=; [[ -d $item ]] && t=/t; "$PS" "$(cygpath -w "$item")" /reset $t /l /c /q > /dev/null || echo "fails $item"; done; done; cygpath -F 38; ls -la "$(cygpath -S)/WindowsPowerShell/v1.0/powershell.exe"' 2>&1 | ForEach-Object { Write-Host "TRIAL  $_" }
+    Show-Own 'after a reset from bash'
+
     Write-Host ''
     Write-Host '== Updater'
     # Update Cygwin, without its package manager, and the skeleton. The skeleton is
@@ -544,6 +561,7 @@ echo "probe-left=$left"
     $lftpVersion = (Invoke-InstalledBash '-lc', 'lftp --version') -join "`n"
     Test-That 'lftp runs after the update' { $lftpVersion -match 'LFTP' }
     Test-Account -When 'after the update'
+    Show-Own 'after the update'
     if ($update.Exit -ne 0) { ($update.Text -split '\r?\n') | Select-Object -Last 25 | ForEach-Object { Write-Host "       $_" } }
     Remove-Item -LiteralPath $answers, $updateLog -ErrorAction SilentlyContinue
     # The updater also fetches the installer from GitHub.
