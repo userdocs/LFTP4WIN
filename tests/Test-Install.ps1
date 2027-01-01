@@ -234,7 +234,9 @@ echo "probe-left=$left"
     foreach ($name in $expected.Keys) {
       if ($null -eq $expected[$name]) { continue }
       if ($found[$name] -cne $expected[$name]) { Write-Host "       $name is '$($found[$name])'" }
-      Test-That "${When}: $name is as it should be" { $found[$name] -ceq $expected[$name] }
+      # Worked out here, because Test-That has a $Name of its own.
+      $right = $found[$name] -ceq $expected[$name]
+      Test-That "${When}: $name is as it should be" { $right }
     }
     Test-That "${When}: runs no script that was set outside" { $found.Count -and -not (Test-Path -LiteralPath $outsideRan) }
     Test-That "${When}: a new file has no permissions of its own" {
