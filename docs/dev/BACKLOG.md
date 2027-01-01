@@ -114,12 +114,12 @@ The owner set this on 2026-12-30. The work is the installer, how it unpacks the 
   - **The WinSCP layer:** finding `schtasks` without a fixed `C:` drive is an edit to `winscp_lftpsync_setup.WinSCPextension.sh`. Design 7.9 approved it on 2026-12-28, before the owner's rule of 2026-12-30, so phase 3 asked again. The owner agreed on 2027-01-01, to that and to ONLOGON.
   - **Left as it is:** all installs share the one task name, so "lftpsync setup" takes over the task of another install, and its reset and `automation/5` delete it. Programs kept outside `system`, such as in `downloads`, are not closed. Values and tasks of an earlier place stay.
 
-- [ ] **8. Documentation, and closing the milestone**
+- [x] **8. Documentation, and closing the milestone**
   - **Goal:** `README.md` says what LFTP4WIN changes on a PC and how to undo it. Both `AGENTS.md` files carry the rules the milestone introduced. The README names the two helpers of item 7 and what stays after a move. Phase 6 reviews both branches whole, from the commit that added this backlog.
   - **Already decided:** design 7.8 for the README, and 9 for the manual check, which is the owner's to run.
   - **Repositories:** both.
   - **Done when:** every gate passes in both repositories, and the owner has the list for the manual check.
-  - **Earlier proposal:** plan task 8.
+  - **Earlier proposal:** plan task 8, not followed.
 
 ## Milestone 2: after isolation
 

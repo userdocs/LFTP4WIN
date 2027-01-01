@@ -1,6 +1,6 @@
 # Milestone 1: what was found, decided and tried
 
-The ledger's sections on items 1 to 7, as they were on 2027-01-01, newest first. Moved here in item 8, unchanged. Where this and the design in `superpowers/specs/` differ, this holds. "Nothing is run on the PC" and the other rules that still stand are in `AGENTS.md`.
+The ledger's sections on items 1 to 8, as they were on 2027-01-01, newest first. Moved here in item 8, unchanged. Where this and the design in `superpowers/specs/` differ, this holds. "Nothing is run on the PC" and the other rules that still stand are in `AGENTS.md`.
 
 Where the design was left:
 
@@ -9,6 +9,42 @@ Where the design was left:
 - 7.3, the full path in `fstab`: the table names no folder (item 5).
 - 2, starts leave scheduled tasks alone: after a move, a start puts this install's own task right (item 6).
 - 7.8, unplugging deletes the task: a second helper does that (item 7).
+
+## Item 8: what was found, and the direction
+
+- **Phase 3, decided by the owner on 2027-01-01:**
+  - **Every wrong statement found is corrected, in both repositories**, older ones too. What is right is not rewritten, and ConEmu stays as it was set aside.
+  - **The gates `lock` and `actions` join the GitHub workflows.** They ran in none.
+  - **Taken along:** the missing quotes in the skeleton's `automation/6`; a check on GitHub that the skeleton's branch zip leaves the developer files out; the registry values of early test installs on the owner's PC, listed first and deleted only after a yes.
+- **Found by reading on 2027-01-01, nothing run.** Wrong, in the skeleton unless named:
+  - `docs/lftp-mirror-automation-using-task-scheduler.md` and `automation/readme.md`, line 25: an empty download folder means `/Download`. `lftpsync.sh` mirrors into `"$local_dir/"`, which is then `/`, the `system` folder.
+  - Installer's `README.md`: the updater asks two questions and always updates the skeleton (it asks three, and skips the skeleton by default); four settings are all there is; a reinstall resets everything; `apt-cyg` is installed and ready.
+  - `docs/updating.md`: replace WinSCP and KiTTY by hand (the next skeleton update puts the shipped ones back); tasks are never changed; `LFTP4WIN-update.cmd`, also in `docs/getting-started.md`.
+  - `docs/scripts.md` names three scripts that are not there. `docs/commands.md:71` names a wrong report path. `docs/functions.md` names three of nine extensions. `docs/introduction.md:11` says 100% self contained.
+  - The three help texts: the name of the Notepad++ starter, and that only programs under `system` are closed. `docs/help-how-to-use.md` ends with a warning that belongs to no file.
+  - **Missing** in the installer's `README.md`: what LFTP4WIN changes on a PC; the two helpers; the Cygwin user is the Windows account; the folder should be readable by its user only; an update of the skeleton replaces `LFTP4WIN-installer.cmd` with its settings; the updater does not use those settings. Elsewhere: all installs share one task; the ownership helper resets permissions.
+  - **For agents:** both `AGENTS.md`, both `CLAUDE.md` and both skills tell an agent to run the gates on the PC. They call the design the requirement without saying where items 4 to 7 left it (6.1, 6.4, 7.2, 7.3, 7.8).
+  - VSCode stays portable: the skeleton ships its `data` folder.
+- **Done on 2027-01-01:** the 10 registry values of early test installs on the owner's PC are deleted, after a yes to the list. The other 20 are as they were.
+- **Phase 4, the proposals of 2027-01-01.** In both, the README gets the section on what LFTP4WIN changes on a PC and who should be able to read the folder; every wrong statement is corrected; both `AGENTS.md`, `CLAUDE.md` and skills say that tests run on GitHub only; this ledger keeps about 40 lines and the finished items move unchanged to `docs/dev/archive/milestone-1.md`; `lock` joins the matrix, `actions` and the check of the branch zip get a job.
+  - Smallest: each wrong line is corrected where it stands, and the copies stay, with a rule to change them together. No test for documents.
+  - Each fact once: the help and task scheduler pages of the site include the readme files from `master`, and the README loses its copy of the settings. A test looks up every file name that a document names. The includes cannot be seen working before `master` has them. The test would have caught about a third of the mistakes and needs a list of exceptions.
+  - **Recommended:** the smallest, with two copies taken out where that is safe: `downloads/readme.md` becomes two lines that point to the help, and the README points to the comments in the installer in place of repeating the settings.
+- **Phase 6, findings of 2027-01-01, both branches read whole. Each was checked in the code.** Older than the milestone, and so also in `master` now, are 1, 2, 4 to 7 and most of 8.
+  1. **A start can delete files outside the install.** `.core-cleanup` runs `rm -rf` on `../docs`, `../README.md`, `../LICENSE.txt` and `../.gitattributes`, from the current folder. With a `cd` in the user's `~/.bashrc`, or `CHERE_INVOKING` set in Windows and an old launcher, that is a folder of the user. Name the install folder in full instead.
+  2. An update of the skeleton deletes `.gitattributes`, `LICENSE.txt` and `README.md` in `home` (or where a `cd` went), also when the download failed: `portable-init.sh`, its `rm -f` line.
+  3. A new install with `INSTALL_LFTP4WIN_CORE=no` over one that has the skeleton writes a `portable-init.sh` that no longer runs `.core-cleanup`: no update, no reset of permissions, nothing put right after a move.
+  4. Without the skeleton the updater still offers to update it, replaces the installer and its settings, and reports success.
+  5. Documents say that `0` for the two sync settings means `lftp.conf`. It means one file at a time, not split.
+  6. An update replaces `shortcuts.xml`, `contextMenu.xml` and `toolbarIcons.xml` of Notepad++, which the user may have changed.
+  7. `.gitignore` of the skeleton ships to users.
+  8. Small: the updater says "not signed" when the check could not run; two comments in the installer's settings (the package cache, `procps-ng`); a table of failures in the summary of the passing `lock` job; no word when a start moves the task, which a copy started first can take over; a stale pointer in the backlog.
+- **The owner's decision of 2027-01-01:** all eight are fixed, tests first, and the WinSCP layer is left alone. So the comment about `0` in `system/scripts/lftpsync-config.sh` stays wrong.
+- **What came of it.** Every new check of the code failed on GitHub before its fix.
+  - 1: `.core-cleanup` names the install folder in full, from Cygwin's root, and deletes there only when the folder's `home` is the one in use. 2: `portable-init.sh` has its download in `/tmp` and deletes only that. 3: the parts for the skeleton are written whenever `system/.core-installed` is there. 4: the updater asks about the skeleton only then.
+  - 5: an empty setting leaves `lftp.conf` as it is, shown with `lftp` itself. 6: the three files are on the exclude list, so they are kept from the second update on. 7: `.gitignore` has its `export-ignore` line, and the zip check refuses any other hidden file at the top. Installs in use keep theirs: it harms nothing, and the user may have added to it.
+  - 8: the updater says "could not be checked" when it could not look, both comments are right, `lock` writes no summary of failures, and a start says when it moved the task. That a copy can take the task over is in the backlog's loose ends.
+- **The review of these fixes**, by three fresh agents, found two faults in them, both fixed after a test that failed: a variable named `ERRORLEVEL` in Windows hid the exit code of the signature check, so an unsigned setup program would have run; and with `system` a link to another place, the files beside that place were deleted.
 
 ## Item 7: what was found, and the direction
 
