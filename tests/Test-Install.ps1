@@ -482,21 +482,21 @@ echo "probe-left=$left"
     try {
       [IO.File]::WriteAllText((Get-InstallPath 'system\etc\trial.sh'), @'
 mount | grep -v cygdrive
-umask
-cd /tmp; rm -rf t-*
-eval "$(ssh-pageant -q -a /tmp/t-agent)"; ssh-add -l; echo "agent exit $?"
-echo secret > t-file; mkdir -m 700 t-tmux; (umask 077; echo secret > t-private)
-printf '#!/bin/bash\necho script runs\n' > t-script; chmod 700 t-script; ./t-script
-ln -s t-file t-link; cat t-link
-stat -c '%a %n' t-*; find /tmp -type s
-for f in t-agent t-file t-private t-tmux; do echo "== $f"; icacls.exe "$(cygpath -w $f)" | head -n 14; done
-echo moved > t-move; mv t-move /etc/t-move && echo "mv out works"; rm -f /etc/t-move
-kill "$SSH_PAGEANT_PID"; rm -rf t-*
+ask() { "$@" > /dev/null 2> /tmp/err && echo "ok   : $*" || echo "FAILS: $* ($(head -n 1 /tmp/err))"; }
+for d in /tmp /etc ~; do
+  ask mkdir -m 700 $d/t-a; ask mkdir $d/t-b; ask chmod 700 $d/t-b; ask chmod 755 $d/t-b; ask chmod 700 $d/t-b/.
+  stat -c '%a %n' $d/t-a $d/t-b; echo x > $d/t-b/f; ask chmod 600 $d/t-b/f; ask chmod 444 $d/t-b/f; ask chmod 644 $d/t-b/f
+  mkdir -p /tmp/t-src/sub; echo x > /tmp/t-src/sub/f; tar -C /tmp -cf /tmp/t.tar t-src; mkdir $d/t-c; ask tar -xf /tmp/t.tar -C $d/t-c; ask tar --no-same-permissions -xf /tmp/t.tar -C $d/t-c
+  rm -rf $d/t-* 
+done
+(umask 022; d=$(mktemp -d); stat -c 'mktemp -d gives %a' $d; rmdir $d)
+timeout 100 ~/bin/apt-cyg install tree > /tmp/apt.log 2>&1; echo "apt-cyg exit $?"; tail -n 12 /tmp/apt.log; type tree && tree --version
+timeout 60 ~/bin/apt-cyg remove tree > /dev/null 2>&1; rm -rf /tmp/err /tmp/apt.log
 '@.Replace("`r`n", "`n"))
       $plain = "none /cygdrive cygdrive binary,noacl,posix=0,sparse,user 0 0`n"
       $env:CYGWIN = 'winsymlinks:sys'
-      & "$env:SystemRoot\System32\icacls.exe" $InstallDir | Out-Host
-      foreach ($case in ([ordered]@{ 'the old table' = $plain; 'the table now' = $fstabText; 'with a line for /tmp' = $fstabText + "/tmp /tmp ntfs bind,binary 0 0`n" }).GetEnumerator()) {
+      Invoke-InstalledBash '-li', (Get-InstallPath 'system\portable-init.sh') | Out-Null
+      foreach ($case in ([ordered]@{ 'the old table' = $plain; 'the table now' = $fstabText; 'with a line for /tmp' = $fstabText + "/tmp /tmp ntfs override,bind,binary,acl 0 0`n" }).GetEnumerator()) {
         Write-Host "-- $($case.Key)"
         [IO.File]::WriteAllText($fstab, $case.Value)
         Invoke-InstalledBash '-lc', 'PATH=$PATH:$(cygpath -S); source /etc/trial.sh' 2>&1 | ForEach-Object { Write-Host "       $_" }
