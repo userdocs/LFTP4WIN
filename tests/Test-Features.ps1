@@ -379,6 +379,20 @@ try {
   Test-That 'settings: keeps the package cache' { Test-Path -LiteralPath "$dir\system\.pkg-cache\package.tar" }
   Test-That 'settings: installs no skeleton' { -not (Test-Path -LiteralPath "$dir\home") -and -not (Test-Path -LiteralPath "$dir\system\.core-installed") }
   Test-Golden -When 'settings' -Dir $dir -Folder "$golden\nocore"
+  # Nothing but the installer and the updater resets permissions there, because the start that does it is the skeleton's.
+  $file = "$dir\system\etc\own"
+  Set-Content -LiteralPath $file -Value 'x'
+  Set-OwnPermission $file
+  Test-That 'settings: a file has permissions of its own, for this test' { Test-OwnPermission $file }
+  $run = Invoke-Case -Dir $dir -CoreUrl $skeleton
+  Test-That 'settings: the installer resets them' { $run.Exit -eq 0 -and -not (Test-OwnPermission $file) }
+  Set-OwnPermission $file
+  # Nobody can sign the stand-in for Cygwin's setup, so this copy takes it as it is.
+  $unsigned = Join-Path $work 'unsigned.txt'
+  [IO.File]::WriteAllText($unsigned, "y`r`nn`r`ny`r`n")
+  Copy-Replaced -Source "$dir\LFTP4WIN-updater.cmd" -Destination "$dir\unsigned.cmd" -Old '$good = Test-CygwinSignature' -New '$good = $true #'
+  $run = Invoke-Case -Dir $dir -File 'unsigned.cmd' -InputFile $unsigned
+  Test-That 'settings: and the updater, after a run of Cygwin setup' { $run.Setup -and $run.Exit -eq 0 -and -not (Test-OwnPermission $file) }
 
   $dir = New-Case -Folder 'proxy' -Setting @{ PROXY_HOST = 'proxy.invalid'; PROXY_PORT = '3128' }
   $run = Invoke-Case -Dir $dir -CoreUrl $skeleton

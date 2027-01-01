@@ -176,13 +176,6 @@ try {
     Test-Start -When $When @More -Launcher 'LFTP4WIN-terminal.cmd' -WindowLine 'start "" "%LFTP4WIN_ROOT%\bin\mintty.exe" --nopin --title LFTP4WIN -e /bin/bash -li'
   }
 
-  function Test-NoOwnPermission {
-    param([string]$When)
-    $own = @(Get-OwnPermissionItem -InstallDir $InstallDir)
-    $own | Select-Object -First 8 | ForEach-Object { Write-Host "       $_" }
-    Test-That "${When}: nothing in the install has permissions of its own ($($own.Count))" { -not $own.Count }
-  }
-
   function Get-UserFileHash {
     $hashes = @{}
     foreach ($file in $userFiles) {
@@ -316,7 +309,7 @@ echo "probe-end=yes"
     }
 
     Test-FromTerminal -When 'after the update'
-    Test-NoOwnPermission -When 'after the update'
+    Test-NoOwnPermission -When 'after the update' -InstallDir $InstallDir
     Test-That 'after the update: the helper for the recycle bin is gone' { -not (Test-Path -LiteralPath "$InstallDir\help\troubleshooting - ownership - recycle bin.cmd") }
     Test-Start -When 'after the update, by double click' -Launcher 'Double Click Me - WinSCP Startup.cmd' -WindowLine 'start "" "%LFTP4WIN_ROOT%\applications\winscp\WinSCP.exe"'
 
@@ -325,7 +318,7 @@ echo "probe-end=yes"
     # The updater goes first, because it is the one that writes no mount table.
     Test-Update -When 'second update, in a renamed folder' -UserHashes $userHashes
     Test-FromTerminal -When 'after the second update'
-    Test-NoOwnPermission -When 'after the second update'
+    Test-NoOwnPermission -When 'after the second update' -InstallDir $InstallDir
   } else {
     ($install.Text -split '\r?\n') | Select-Object -Last 15 | ForEach-Object { Write-Host "       $_" }
   }

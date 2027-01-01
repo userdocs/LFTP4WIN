@@ -149,6 +149,17 @@ function Test-That {
   }
 }
 
+function Test-NoOwnPermission {
+  param([string]$When, [string]$InstallDir)
+  $own = @(Get-OwnPermissionItem -InstallDir $InstallDir)
+  $own | Select-Object -First 8 | ForEach-Object { Write-Host "       $_" }
+  Test-That "${When}: nothing in the install has permissions of its own ($($own.Count))" { -not $own.Count }
+}
+
+# Gives a file or folder permissions of its own, and says later whether it still has them.
+function Set-OwnPermission { param([string]$Path) & "$env:SystemRoot\System32\icacls.exe" $Path /inheritance:d /q | Out-Null }
+function Test-OwnPermission { param([string]$Path) (New-Object Security.AccessControl.FileSecurity $Path, 'Access').AreAccessRulesProtected }
+
 # Prints the summary, here and on GitHub. Gives the number of failed checks.
 function Complete-Checks {
   $failed = @($results | Where-Object { -not $_.Passed })
