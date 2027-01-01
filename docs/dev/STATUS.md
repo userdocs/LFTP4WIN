@@ -38,6 +38,17 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`.
   - `/.install-place` holds the folder of the last start, and its time is that of the last reset. The installer makes it empty. A failed change of the task leaves the old folder in it, so that the next start tries again.
   - Windows gives a new folder a rule for its owner that is not marked as inherited, where the folder above has one for CREATOR OWNER. That is not Cygwin's, and the check does not count it.
   - In a test, `Start-Process -WorkingDirectory` takes `[x]` for a wildcard.
+- **Phase 6, the findings of 2027-01-01, put to the owner, nothing fixed yet:**
+  1. The ownership helper goes through links out of the install (`icacls /t`), and does not work at the root of a drive. It can take `Reset-Permission` from `.core-cleanup`, as the updater takes its function from its own text.
+  2. `Reset-Permission` goes through a link below a folder that the first pass could not list.
+  3. `_move_sync_folder` empties `lftpsync-config.sh` before it writes, and a failure is not noticed.
+  4. With the install at the root of a drive, every folder of that drive counts as inside it. Only the install's own folders should.
+  5. A reset that did not run at all, as with no PowerShell, is noted as done. One that failed for some files is tried once on purpose, because it would fail at every start.
+  6. An install without the skeleton is not reset after a later run of setup, and its message names a helper that it does not have.
+  7. `README.md` sends the user of an old updater in a folder with a `)` to the installer, which overwrites settings. Renaming the folder for the update does not.
+  8. Tests: a task "left alone" passes when nothing ran; no check for an absent drive, a quote in the folder's name, a link and the helper; with `-InstallDir` the test could change a developer's own task. The same helper stands in two tests.
+  9. A comment above the wrong function, and documents that still say the old thing.
+  - Not known: what happens with a task that has a saved password.
 - **Found in the WinSCP layer, there before and not changed:** "lftpsync setup" cannot make a task for ONLOGON, because it always gives a time, which `schtasks` refuses for that schedule.
 - **Found by reading on 2027-01-01, nothing run:**
   - Cygwin's setup gives every file it writes permissions of its own, with inheritance off (`win32.cc`, `SE_DACL_PROTECTED`). No option stops it, and with `--root` it does not read `fstab`. So a reset has to follow it.
