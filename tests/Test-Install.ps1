@@ -496,7 +496,7 @@ kill "$SSH_PAGEANT_PID"; rm -rf t-*
       $plain = "none /cygdrive cygdrive binary,noacl,posix=0,sparse,user 0 0`n"
       $env:CYGWIN = 'winsymlinks:sys'
       & "$env:SystemRoot\System32\icacls.exe" $InstallDir | Out-Host
-      foreach ($case in [ordered]@{ 'the old table' = $plain; 'the table now' = $fstabText; 'with a line for /tmp' = $fstabText + "/tmp /tmp ntfs bind,binary 0 0`n" }.GetEnumerator()) {
+      foreach ($case in ([ordered]@{ 'the old table' = $plain; 'the table now' = $fstabText; 'with a line for /tmp' = $fstabText + "/tmp /tmp ntfs bind,binary 0 0`n" }).GetEnumerator()) {
         Write-Host "-- $($case.Key)"
         [IO.File]::WriteAllText($fstab, $case.Value)
         Invoke-InstalledBash '-lc', 'PATH=$PATH:$(cygpath -S); source /etc/trial.sh' 2>&1 | ForEach-Object { Write-Host "       $_" }
