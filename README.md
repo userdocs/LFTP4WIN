@@ -109,11 +109,11 @@ You can rename the folder or move it somewhere else. Finish queued downloads fir
 
 Then start LFTP4WIN once from its new place, with `Double Click Me - WinSCP Startup.cmd` or `LFTP4WIN-terminal.cmd`. That start puts right what still names the old place. This includes the scheduled `lftpsync` task and the folder it downloads to, when that is in the LFTP4WIN folder. A sync that is due before that start does not run.
 
-The task is left alone when LFTP4WIN is still in the old place too, as with a copy, or when the drive it was on is not there. Use the WinSCP command `lftpsync setup` if the sync should run from the new place then.
+The task is left alone when LFTP4WIN is still in the old place too, as with a copy, or when the drive it was on is not there. Use the WinSCP command `lftpsync setup` if the sync should run from the new place then. Use it too when a start says that it could not change the task.
 
 A move from a folder that an older version was last started in is not noticed. Update first, start it once, and then move it.
 
-An updater made by an older version stops in a folder with a `)` in its name. Put the newest `LFTP4WIN-installer.cmd` there and run it to get a new one.
+An updater made by an older version stops in a folder with a `)` in its name. Give the folder a name without one for the update, and its own name back afterwards. Do not run the installer there for this: it resets your settings.
 
 ## Testing
 

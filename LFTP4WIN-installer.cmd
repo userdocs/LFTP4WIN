@@ -456,6 +456,7 @@ function Reset-Permission {
       $tree = @()
       if ($item -is [IO.DirectoryInfo]) {
         if ($skip | Where-Object { $_.StartsWith("$path\", 'OrdinalIgnoreCase') }) { $folders.Push($path); continue }
+        if ($unread | Where-Object { $path.StartsWith($_, 'OrdinalIgnoreCase') }) { $folders.Push($path); continue }
         $tree = @('/t')
       }
       & $icacls $path /reset @tree /c /q > $null 2>&1
