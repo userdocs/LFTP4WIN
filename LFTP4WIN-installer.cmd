@@ -378,11 +378,13 @@ function Install-Cygwin {
 function Set-CygwinConfig {
   param([string]$Root, [string]$HomeFolder)
   Write-TextFile -Path "$Root\etc\fstab" -NewLine "`n" -Text @'
-# The mount table of LFTP4WIN, the same in every install. It names no folder, so that
-# the install can be moved. With noacl, Cygwin leaves the permissions to Windows.
+# The mount table of LFTP4WIN, the same in every install and put back at each start. It
+# names no folder, so that the install can be moved. With noacl, Cygwin leaves the
+# permissions to Windows. In /tmp it does not, because programs want to lock others out there.
 / / ntfs override,bind,binary,noacl 0 0
 /bin /usr/bin ntfs override,bind,binary,noacl 0 0
 /lib /usr/lib ntfs override,bind,binary,noacl 0 0
+/tmp /tmp ntfs override,bind,binary,acl 0 0
 none /cygdrive cygdrive binary,noacl,posix=0,sparse,user 0 0
 '@
   # Each start writes this file again, in case the folder was moved: see Get-PortableInitText.
