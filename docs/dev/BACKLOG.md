@@ -189,5 +189,4 @@ These need no run of feature-dev, and no agent does them unasked.
 
 - **Pushing to `master`.** `modernise` is pushed in both repositories since 2027-01-01, `master` is not. Design 10 gives the order: the installer's commits up to and including item 2 reach `master` before the skeleton's, because the skeleton's workflow needs `tests/Test-Install.ps1` and `tests/Test-Compat.ps1` on the installer branch it pairs with. Item 4 works for users in either order, but the installer's tests on `master` fail until the skeleton's part is there, so the skeleton goes first.
 - **Still to do after the first push:** download the skeleton's branch zip and confirm that `export-ignore` leaves the same files out as `git archive` does.
-- **Registry values left by test installs** on the development PC: say whether they are to be removed. Item 1 makes the test clean up after itself.
 - **The manual check** in design 9, once milestone 1 is built.
