@@ -13,10 +13,10 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`.
 
 ## Current state
 
-- **Item in hand:** item 6, permissions and moving the folder, started by the owner on 2027-01-01. Phase 5, begun on 2027-01-01: the open points are tried on GitHub first.
+- **Item in hand:** item 6, permissions and moving the folder, started by the owner on 2027-01-01. Phase 6: it is built, pushed to `modernise` in both repositories, and under review.
 - **Last completed:** item 5, the environment of an install, on 2027-01-01. It is on `modernise` in both repositories and not on `master`.
 - **Models:** the owner said on 2026-12-31 that nothing runs on Fable. The session runs on Opus and writes the code, and subagents follow the routing table in `CLAUDE.md`.
-- **Next:** the trials, then the tests, then the change.
+- **Next:** the owner decides on the findings of the review.
 
 ## Item 6: what was found, and the direction
 
@@ -30,6 +30,15 @@ This ledger covers both `LFTP4WIN` (here) and `../LFTP4WIN-CORE`.
   - Most robust: two files, one with the volume and file number of the folder, so that a changed drive letter is seen too; after a move it also resets the folder itself, and with that what a user set there.
   - The download folder is stored as `local_dir=''"$HOME"'/../downloads/'`, which does not depend on the current folder. Tried as text: names with a space, a quote, an accent, brackets and `&`, inside and outside the install. The robust proposal's own line had one quote too many.
   - **To try on GitHub first:** `icacls /t /l` and `takeown /skipsl` at a junction; whether `/var/log/setup.log.full` is new after every run of setup; `Set-ScheduledTask` as a user who is no administrator, for each schedule; a task in a folder with brackets; a path over 260 characters.
+- **Shown on GitHub on 2027-01-01, and built that way:**
+  - **`icacls /t` goes through links, with `/l` too.** So `Reset-Permission` looks for links first and does a folder that holds one item by item. It stands in the installer and in `.core-cleanup`; a test keeps the two equal.
+  - **`Set-ScheduledTask` fails on a monthly task** and changes the version of others. The scheduler's COM interface (`RegisterTaskDefinition`) changes the path alone, in 0.1 seconds, without a password, also with the administrator group switched off by `runas /trustlevel:0x20000`.
+  - A task starts well in a folder with a space, brackets and an accent.
+  - 7,833 items have permissions of their own after an install, and about 130 after an update that changes nothing. The reset takes under two seconds there. Setup writes `/var/log/setup.log.full` at the end of every run, so a start compares that with `/.install-place`.
+  - `/.install-place` holds the folder of the last start, and its time is that of the last reset. The installer makes it empty. A failed change of the task leaves the old folder in it, so that the next start tries again.
+  - Windows gives a new folder a rule for its owner that is not marked as inherited, where the folder above has one for CREATOR OWNER. That is not Cygwin's, and the check does not count it.
+  - In a test, `Start-Process -WorkingDirectory` takes `[x]` for a wildcard.
+- **Found in the WinSCP layer, there before and not changed:** "lftpsync setup" cannot make a task for ONLOGON, because it always gives a time, which `schtasks` refuses for that schedule.
 - **Found by reading on 2027-01-01, nothing run:**
   - Cygwin's setup gives every file it writes permissions of its own, with inheritance off (`win32.cc`, `SE_DACL_PROTECTED`). No option stops it, and with `--root` it does not read `fstab`. So a reset has to follow it.
   - After the installer's setup, what runs is on `noacl`. So the installer can reset before the first start, with no marker. The updater runs setup again. Installs in use are reached by `system/.core-cleanup` only, which runs at every start and so needs a marker. Whether setup always writes `installed.db` anew is not known.
