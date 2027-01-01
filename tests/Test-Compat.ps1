@@ -28,7 +28,7 @@
 
 .PARAMETER InstallDir
   An empty or missing folder to install into, without spaces in the path. The
-  test renames it to the same name with "-moved" at the end. Defaults to a new
+  test renames it to the same name with "-moved-" and an accented e at the end. Defaults to a new
   temp folder.
 
 .PARAMETER Keep
@@ -99,13 +99,15 @@ try {
   $runId = [Guid]::NewGuid().ToString('N').Substring(0, 8)
   $work = New-InstallFolder -Path (Join-Path $tempRoot "lftp4win-compat-$runId")
   if (-not $InstallDir) { $InstallDir = New-InstallFolder -Path (Join-Path $work 'LFTP4WIN') }
-  $movedDir = "$InstallDir-moved"
+  # With an accent, as in the name of many a Windows user.
+  $moved = "-moved-$([char]0xE9)"
+  $movedDir = "$InstallDir$moved"
   # An earlier run can leave it, and the install would be moved into it.
   if (Test-Path -LiteralPath $movedDir) { throw "There is a folder already where the test would move the install: $movedDir" }
 
   # The old installer writes its folder to the registry, and cygwin1.dll writes
   # it once for each place the folder has been.
-  $installRoots = @($InstallDir, (Get-OutsideRealPath -Path $InstallDir) | ForEach-Object { "$_\system"; "$_-moved\system" })
+  $installRoots = @($InstallDir, (Get-OutsideRealPath -Path $InstallDir) | ForEach-Object { "$_\system"; "$_$moved\system" })
   $outsideBefore = Get-OutsideRegistryState -Key 'HKCU\Software\Cygwin', 'HKLM\SOFTWARE\Cygwin'
 
   # With this set, a login shell stays in the caller's folder, and

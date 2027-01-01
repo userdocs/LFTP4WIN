@@ -71,7 +71,8 @@ $outsideBefore = $null
 $installRoots = @()
 
 try {
-  if (-not $InstallDir) { $InstallDir = Join-Path $tempRoot "lftp4win test $runId" }
+  # With a space and an accent, as in the name of many a Windows user.
+  if (-not $InstallDir) { $InstallDir = Join-Path $tempRoot "lftp4win t$([char]0xE9)st $runId" }
   $InstallDir = New-InstallFolder -Path $InstallDir
 
   # Taken with the lock held, so that no other install test is in it.
@@ -151,16 +152,18 @@ try {
   }
 
   # The user inside is the Windows account, and its home is the one here. ssh
-  # asks for the home of the account and not for HOME.
+  # asks for the home of the account and not for HOME. bash looks at the folder
+  # itself, because a name with an accent can get lost on its way out.
+  $homeProbe = 'd=$(getent passwd $(id -u) | cut -d: -f6); echo account home: $d; [[ -d $d/../system/applications ]] && echo home=here'
   function Test-Account {
     param([string]$When)
     Test-That "${When}: no passwd and no group file" {
       -not (Test-Path -LiteralPath (Get-InstallPath 'system\etc\passwd')) -and -not (Test-Path -LiteralPath (Get-InstallPath 'system\etc\group'))
     }
-    $said = @(Invoke-InstalledBash '-lc', 'echo user=$(id -un); echo home=$(getent passwd $(id -u) | cut -d: -f6 | cygpath -w -f -)')
+    $said = @(Invoke-InstalledBash '-lc', "echo user=`$(id -un); $homeProbe")
     $said | ForEach-Object { Write-Host "       $_" }
     Test-That "${When}: the user inside is the Windows account" { $said -contains "user=$([Environment]::UserName)" }
-    Test-That "${When}: the account's home is the folder's home" { $said -contains "home=$(Get-OutsideRealPath -Path $InstallDir)\home" }
+    Test-That "${When}: the account's home is the folder's home" { $said -contains 'home=here' }
   }
 
   Write-Host ''
@@ -263,13 +266,13 @@ try {
     $savedHome = $env:HOME
     try {
       Remove-Item -LiteralPath Env:HOME -ErrorAction SilentlyContinue
-      Copy-Replaced -Source (Get-InstallPath 'help\start - vscode.cmd') -Destination $vscode -Old 'start ..\system\applications\VSCode\code.exe ..\' -New '..\system\bin\bash.exe -lc "echo home=$(getent passwd $(id -u) | cut -d: -f6 | cygpath -w -f -)"'
+      Copy-Replaced -Source (Get-InstallPath 'help\start - vscode.cmd') -Destination $vscode -Old 'start ..\system\applications\VSCode\code.exe ..\' -New "..\system\bin\bash.exe -lc `"$homeProbe`""
       $said = (Invoke-Batch -Folder (Get-InstallPath 'help') -Log $vscodeLog -Line '.\vscode-probe.cmd < nul' -TimeoutSeconds 60).Text
     } finally {
       if ($savedHome) { $env:HOME = $savedHome }
       Remove-Item -LiteralPath $vscode, $vscodeLog -ErrorAction SilentlyContinue
     }
-    Test-That 'the terminal of VSCode has the home here' { ($said -split '\r?\n') -contains "home=$(Get-OutsideRealPath -Path $InstallDir)\home" }
+    Test-That 'the terminal of VSCode has the home here' { ($said -split '\r?\n') -contains 'home=here' }
 
     $aptCyg = Get-InstallPath 'home\bin\apt-cyg'
     $aptCygHash = '28e99c11f6e50390d3e0d3b774c46b80d586b61695b9ec08e0edd957de7ea0f6'
