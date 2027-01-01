@@ -136,21 +136,6 @@ static class Planted {
 }
 '@
 
-# Only Windows PowerShell can still make a program out of C#.
-function New-Program {
-  param([string]$Source, [string]$Path)
-  $file = "$Path.cs"
-  [IO.File]::WriteAllText($file, $Source)
-  $saved = $env:PSModulePath
-  try {
-    $env:PSModulePath = $null
-    & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "Add-Type -TypeDefinition ([IO.File]::ReadAllText('$file')) -OutputAssembly '$Path' -OutputType ConsoleApplication"
-  } finally {
-    $env:PSModulePath = $saved
-  }
-  if (-not (Test-Path -LiteralPath $Path)) { throw "Could not make $Path" }
-}
-
 # Puts programs or batch files into a folder that leave planted-ran.txt when they
 # are run. A virus scanner can refuse a program that was only just written, and a
 # check would then pass for nothing, so each must run once first.

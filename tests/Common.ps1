@@ -160,6 +160,21 @@ function Test-NoOwnPermission {
 function Set-OwnPermission { param([string]$Path) & "$env:SystemRoot\System32\icacls.exe" $Path /inheritance:d /q | Out-Null }
 function Test-OwnPermission { param([string]$Path) (New-Object Security.AccessControl.FileSecurity $Path, 'Access').AreAccessRulesProtected }
 
+# Only Windows PowerShell can still make a program out of C#.
+function New-Program {
+  param([string]$Source, [string]$Path, [string]$Type = 'ConsoleApplication')
+  $file = "$Path.cs"
+  [IO.File]::WriteAllText($file, $Source)
+  $saved = $env:PSModulePath
+  try {
+    $env:PSModulePath = $null
+    & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "Add-Type -TypeDefinition ([IO.File]::ReadAllText('$file')) -OutputAssembly '$Path' -OutputType $Type -ReferencedAssemblies System.Windows.Forms"
+  } finally {
+    $env:PSModulePath = $saved
+  }
+  if (-not (Test-Path -LiteralPath $Path)) { throw "Could not make $Path" }
+}
+
 # Prints the summary, here and on GitHub. Gives the number of failed checks.
 function Complete-Checks {
   $failed = @($results | Where-Object { -not $_.Passed })
