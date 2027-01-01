@@ -229,10 +229,16 @@ try {
   foreach ($file in $coreFiles) {
     Test-That "skeleton: $file" { Test-Path -LiteralPath (Get-InstallPath $file) }
   }
-  # Without a skeleton, portable-init.sh has these lines. With one, .core-cleanup has them, so that older installs get them too.
-  Test-That 'both start scripts write nsswitch.conf with the same lines' {
-    $lines = [regex]::Match([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'golden\nocore\portable-init.sh')), '(?s)## Say where the home folder is.*?\n#\n(?=## )').Value
-    $lines -and [IO.File]::ReadAllText((Get-InstallPath 'system\.core-cleanup')).Contains($lines)
+  # portable-init.sh has these lines, and .core-cleanup too, because older installs run that one with a portable-init.sh of their own.
+  $accountLines = [regex]::Match([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'golden\nocore\portable-init.sh')), '(?s)## Say where the home folder is.*?\n#\n(?=## )').Value
+  foreach ($file in 'system\portable-init.sh', 'system\.core-cleanup') {
+    Test-That "writes nsswitch.conf at each start, with the same lines: $file" {
+      $accountLines -and [IO.File]::ReadAllText((Get-InstallPath $file)).Contains($accountLines)
+    }
+  }
+  # HOME would hide the user's own .gitconfig from the git in VSCode.
+  Test-That 'the VSCode launcher sets no HOME' {
+    [IO.File]::ReadAllText((Get-InstallPath 'help\start - vscode.cmd')) -notmatch 'HOME'
   }
   Test-That 'the WinSCP launcher sets no user name' {
     [IO.File]::ReadAllText((Get-InstallPath 'Double Click Me - WinSCP Startup.cmd')) -notmatch 'USERNAME'
@@ -280,7 +286,7 @@ try {
     $said = ''
     try {
       Remove-Item -LiteralPath Env:HOME -ErrorAction SilentlyContinue
-      Copy-Replaced -Source (Get-InstallPath 'help\start - vscode.cmd') -Destination $vscode -Old 'start ..\system\applications\VSCode\code.exe ..\' -New "..\system\bin\bash.exe -lc `"$homeProbe`""
+      Copy-Replaced -Source (Get-InstallPath 'help\start - vscode.cmd') -Destination $vscode -Old 'start ..\system\applications\VSCode\code.exe ..\' -New "..\system\bin\bash.exe -lc `"$homeProbe; [[ `$HOME -ef `$d ]] && echo shell=here`""
       $said = (Invoke-Batch -Folder (Get-InstallPath 'help') -Log $vscodeLog -Line '.\vscode-probe.cmd < nul' -TimeoutSeconds 60).Text
     } catch {
       Write-Host "       $($_.Exception.Message)"
@@ -288,7 +294,7 @@ try {
       if ($savedHome) { $env:HOME = $savedHome }
       Remove-Item -LiteralPath $vscode, $vscodeLog -ErrorAction SilentlyContinue
     }
-    Test-That 'the terminal of VSCode has the home here' { ($said -split '\r?\n') -contains 'home=here' }
+    Test-That 'the terminal of VSCode has the home here' { ($said -split '\r?\n') -contains 'home=here' -and ($said -split '\r?\n') -contains 'shell=here' }
 
     # What Cygwin itself makes of a name with a space, a percent sign and an accent. The last start puts it right again.
     Invoke-InstalledBash '-lc', 'HOME=$(printf ''/x/t st 100%% \303\251''); source /.core-cleanup'
@@ -298,8 +304,16 @@ try {
     Test-That 'a start in a folder with a # in its name: the home folder is left to HOME' {
       (Get-Content -LiteralPath (Get-InstallPath 'system\etc\nsswitch.conf')) -ccontains 'db_home: env'
     }
-    Invoke-InstalledBash '-lc', 'source /.core-cleanup'
-    Test-AccountFile -When 'a start back in this folder'
+    # A real start, with a skeleton from before these lines: the installer may be newer than the skeleton it gets.
+    $cleanup = Get-InstallPath 'system\.core-cleanup'
+    $cleanupBytes = [IO.File]::ReadAllBytes($cleanup)
+    try {
+      if ($accountLines) { [IO.File]::WriteAllText($cleanup, [IO.File]::ReadAllText($cleanup).Replace($accountLines, '')) }
+      Invoke-InstalledBash '-li', (Get-InstallPath 'system\portable-init.sh') | Out-Host
+    } finally {
+      [IO.File]::WriteAllBytes($cleanup, $cleanupBytes)
+    }
+    Test-AccountFile -When 'a start back in this folder, with an older skeleton'
 
     $aptCyg = Get-InstallPath 'home\bin\apt-cyg'
     $aptCygHash = '28e99c11f6e50390d3e0d3b774c46b80d586b61695b9ec08e0edd957de7ea0f6'
