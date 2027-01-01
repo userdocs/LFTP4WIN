@@ -378,13 +378,11 @@ function Install-Cygwin {
 function Set-CygwinConfig {
   param([string]$Root, [string]$HomeFolder)
   Write-TextFile -Path "$Root\etc\fstab" -NewLine "`n" -Text @'
-# /etc/fstab
-# IMPORTANT: this files is recreated on each start by LFTP4WIN-terminal.cmd
-#
-#    This file is read once by the first process in a Cygwin process tree.
-#    To pick up changes, restart all Cygwin processes.  For a description
-#    see https://cygwin.com/cygwin-ug-net/using.html#mount-table
-#
+# The mount table of LFTP4WIN, the same in every install. It names no folder, so that
+# the install can be moved. With noacl, Cygwin leaves the permissions to Windows.
+/ / ntfs override,bind,binary,noacl 0 0
+/bin /usr/bin ntfs override,bind,binary,noacl 0 0
+/lib /usr/lib ntfs override,bind,binary,noacl 0 0
 none /cygdrive cygdrive binary,noacl,posix=0,sparse,user 0 0
 '@
   # Each start writes this file again, in case the folder was moved: see Get-PortableInitText.
@@ -414,7 +412,8 @@ function Expand-Core {
   $other = @(& $list '-tvf') -notmatch '^[-d]'
   if ($other) { throw "The skeleton has something in it that is no file and no folder: $($other[0])" }
   $argument = @('-xmf', $Archive.Name, '--strip-components=1')
-  foreach ($name in '.gitattributes', 'README.md', 'LICENSE.txt', 'docs') { $argument += '--exclude', "$top/$name" }
+  # The mount table is there already, and an older skeleton has another one.
+  foreach ($name in '.gitattributes', 'README.md', 'LICENSE.txt', 'docs', 'system/etc/fstab') { $argument += '--exclude', "$top/$name" }
   Invoke-Program -FilePath $bsdtar -Argument ($argument + '-C', $Destination)
   [IO.File]::WriteAllText("$Root\.core-installed", '')
 }
@@ -449,8 +448,9 @@ set "CYGWIN_SETUP_EXE=setup-x86_64.exe"
 set "CORE_UPDATE=no"
 set "PATH=%LFTP4WIN_ROOT%\bin"
 set "HOME=%LFTP4WIN_BASE%home"
-set "GROUP=None"
-set "GRP="
+REM What is set in Windows does not steer the programs in here
+for %%v in (XDG_CACHE_HOME XDG_CONFIG_DIRS XDG_CONFIG_HOME XDG_DATA_DIRS XDG_DATA_HOME XDG_RUNTIME_DIR XDG_STATE_HOME LFTP_HOME CURL_HOME BASH_ENV ENV CHERE_INVOKING) do set "%%v="
+set "CYGWIN=winsymlinks:sys"
 set "SHELL=/bin/bash"
 
 REM Download configuration
@@ -786,24 +786,12 @@ set LFTP4WIN_ROOT=%~dp0system
 
 set PATH=%LFTP4WIN_ROOT%\bin
 set HOME=%LFTP4WIN_BASE%home
-set GROUP=None
-set GRP=
+rem What is set in Windows does not steer the programs in here.
+for %%v in (XDG_CACHE_HOME XDG_CONFIG_DIRS XDG_CONFIG_HOME XDG_DATA_DIRS XDG_DATA_HOME XDG_RUNTIME_DIR XDG_STATE_HOME LFTP_HOME CURL_HOME BASH_ENV ENV CHERE_INVOKING) do set "%%v="
+set CYGWIN=winsymlinks:sys
 set SHELL=/bin/bash
 
 set TERMINAL=mintty
-
-(
-    echo # /etc/fstab
-    echo # IMPORTANT: this files is recreated on each start by LFTP4WIN-terminal.cmd
-    echo #
-    echo #    This file is read once by the first process in a Cygwin process tree.
-    echo #    To pick up changes, restart all Cygwin processes.  For a description
-    echo #    see https://cygwin.com/cygwin-ug-net/using.html#mount-table
-    echo #
-    echo none /cygdrive cygdrive binary,noacl,posix=0,sparse,user 0 0
-) > "%LFTP4WIN_ROOT%\etc\fstab"
-
-IF EXIST "%LFTP4WIN_ROOT%\etc\fstab" "%LFTP4WIN_ROOT%\bin\sed" -i 's/\r$//' "%LFTP4WIN_ROOT%\etc\fstab"
 
 IF EXIST "%LFTP4WIN_ROOT%\portable-init.sh" "%LFTP4WIN_ROOT%\bin\bash" -li "%LFTP4WIN_ROOT%\portable-init.sh"
 
@@ -854,9 +842,10 @@ function Install-Lftp4win {
   $env:LFTP4WIN_BASE = $base
   $env:LFTP4WIN_ROOT = $root
   $env:HOME = Join-Path $base 'home'
-  $env:GROUP = 'None'
-  $env:GRP = $null
   $env:SHELL = '/bin/bash'
+  # Links that survive a copy, and nothing that is set in Windows steers them.
+  $env:CYGWIN = 'winsymlinks:sys'
+  Remove-Item -Path Env:XDG_*, Env:LFTP_HOME, Env:CURL_HOME, Env:BASH_ENV, Env:ENV, Env:CHERE_INVOKING -ErrorAction SilentlyContinue
 
   Write-Title 'Installing [Cygwin Portable]'
   foreach ($folder in "$root\etc", $temp) { $null = [IO.Directory]::CreateDirectory($folder) }

@@ -6,24 +6,12 @@ set LFTP4WIN_ROOT=%~dp0system
 
 set PATH=%LFTP4WIN_ROOT%\bin
 set HOME=%LFTP4WIN_BASE%home
-set GROUP=None
-set GRP=
+rem What is set in Windows does not steer the programs in here.
+for %%v in (XDG_CACHE_HOME XDG_CONFIG_DIRS XDG_CONFIG_HOME XDG_DATA_DIRS XDG_DATA_HOME XDG_RUNTIME_DIR XDG_STATE_HOME LFTP_HOME CURL_HOME BASH_ENV ENV CHERE_INVOKING) do set "%%v="
+set CYGWIN=winsymlinks:sys
 set SHELL=/bin/bash
 
 set TERMINAL=mintty
-
-(
-    echo # /etc/fstab
-    echo # IMPORTANT: this files is recreated on each start by LFTP4WIN-terminal.cmd
-    echo #
-    echo #    This file is read once by the first process in a Cygwin process tree.
-    echo #    To pick up changes, restart all Cygwin processes.  For a description
-    echo #    see https://cygwin.com/cygwin-ug-net/using.html#mount-table
-    echo #
-    echo none /cygdrive cygdrive binary,noacl,posix=0,sparse,user 0 0
-) > "%LFTP4WIN_ROOT%\etc\fstab"
-
-IF EXIST "%LFTP4WIN_ROOT%\etc\fstab" "%LFTP4WIN_ROOT%\bin\sed" -i 's/\r$//' "%LFTP4WIN_ROOT%\etc\fstab"
 
 IF EXIST "%LFTP4WIN_ROOT%\portable-init.sh" "%LFTP4WIN_ROOT%\bin\bash" -li "%LFTP4WIN_ROOT%\portable-init.sh"
 

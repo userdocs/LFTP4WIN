@@ -16,8 +16,9 @@ set "CYGWIN_SETUP_EXE=setup-x86_64.exe"
 set "CORE_UPDATE=no"
 set "PATH=%LFTP4WIN_ROOT%\bin"
 set "HOME=%LFTP4WIN_BASE%home"
-set "GROUP=None"
-set "GRP="
+REM What is set in Windows does not steer the programs in here
+for %%v in (XDG_CACHE_HOME XDG_CONFIG_DIRS XDG_CONFIG_HOME XDG_DATA_DIRS XDG_DATA_HOME XDG_RUNTIME_DIR XDG_STATE_HOME LFTP_HOME CURL_HOME BASH_ENV ENV CHERE_INVOKING) do set "%%v="
+set "CYGWIN=winsymlinks:sys"
 set "SHELL=/bin/bash"
 
 REM Download configuration
