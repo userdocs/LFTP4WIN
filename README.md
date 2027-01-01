@@ -30,7 +30,7 @@ The settings are the lines that start with `set`, between `CONFIG CUSTOMIZATION 
 
 Download and extract the `LFTP4WIN-installer.cmd` to a folder where you want to install LFTP4WIN.
 
-_Warning: Though this can be installed to a path with spaces in it, it's best to not have spaces in the path as it will most likely break stuff in Cygwin unexpectedly._
+_The folder can have spaces, brackets and accents in its name. Avoid `!`, `%`, `&`, `^` and `#`._
 
 Double click it to start. You need a 64-bit Windows and no administrator rights. The installer runs in the Windows PowerShell that is part of Windows, or in PowerShell 7 where Windows no longer has that one.
 
@@ -102,6 +102,18 @@ It will present you two yes or no options.
 `n` - This will run the updater with no interaction. It will update installed and base components of the Cygwin installation.
 
 `LFTP4WIN-CORE` is always updated by pulling the repo from GitHub and unpacking over your existing installation.
+
+## Moving the folder
+
+You can rename the folder or move it somewhere else. Finish queued downloads first, and close the programs that run from it.
+
+Then start LFTP4WIN once from its new place, with `Double Click Me - WinSCP Startup.cmd` or `LFTP4WIN-terminal.cmd`. That start puts right what still names the old place. This includes the scheduled `lftpsync` task and the folder it downloads to, when that is in the LFTP4WIN folder. A sync that is due before that start does not run.
+
+The task is left alone when LFTP4WIN is still in the old place too, as with a copy, or when the drive it was on is not there. Use the WinSCP command `lftpsync setup` if the sync should run from the new place then.
+
+A move from a folder that an older version was last started in is not noticed. Update first, start it once, and then move it.
+
+An updater made by an older version stops in a folder with a `)` in its name. Put the newest `LFTP4WIN-installer.cmd` there and run it to get a new one.
 
 ## Testing
 

@@ -350,6 +350,11 @@ echo "probe-left=$left"
   Test-That 'puts fstab right at each start, with the same lines: system\.core-cleanup' {
     [IO.File]::ReadAllText((Get-InstallPath 'system\.core-cleanup')).Contains([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'golden\fstab')).Trim())
   }
+  # The installer resets the permissions after its run of Cygwin's setup, and a start after the runs that follow.
+  Test-That 'resets permissions as the installer does: system\.core-cleanup' {
+    $reset = [regex]::Match([IO.File]::ReadAllText($InstallerPath).Replace("`r`n", "`n"), '(?ms)^function Reset-Permission \{.*?^\}\n').Value
+    $reset -and [IO.File]::ReadAllText((Get-InstallPath 'system\.core-cleanup')).Contains($reset)
+  }
   Test-That 'the WinSCP launcher writes no fstab and sets no group' {
     [IO.File]::ReadAllText((Get-InstallPath 'Double Click Me - WinSCP Startup.cmd')) -notmatch 'fstab|\bGROUP=|\bGRP='
   }
@@ -502,7 +507,7 @@ echo "probe-left=$left"
       # A second start, while a program of the first one runs.
       [IO.File]::WriteAllText((Get-InstallPath 'system\tmp\entry-wait.sh'), "echo x > /tmp/entry-up`nfor ((i = 0; i < 300; i++)); do [[ -e /tmp/entry-up ]] || exit 0; sleep 0.2; done`n")
       Copy-Replaced -Source (Get-InstallPath 'LFTP4WIN-terminal.cmd') -Destination (Get-InstallPath 'entry-wait.cmd') -Old $window['LFTP4WIN-terminal.cmd'] -New '"%LFTP4WIN_ROOT%\bin\bash.exe" /tmp/entry-wait.sh'
-      $waiting = Start-Process -FilePath $env:ComSpec -ArgumentList '/d /c "..\..\entry-wait.cmd < nul > nul 2>&1"' -WorkingDirectory (Get-InstallPath 'system\tmp') -WindowStyle Hidden -PassThru
+      $waiting = Start-Batch -Folder (Get-InstallPath 'system\tmp') -Line '..\..\entry-wait.cmd < nul > nul 2>&1'
       for ($i = 0; $i -lt 300 -and -not (Test-Path -LiteralPath $up); $i++) { Start-Sleep -Milliseconds 200 }
       # Of WinSCP, which is the launcher that entry-probe.cmd is still a copy of.
       Test-Entry -When 'a second start' -Line '..\..\entry-probe.cmd'

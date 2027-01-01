@@ -30,7 +30,7 @@ call :validate_environment || goto :fail
 
 REM Ensure required directories exist
 if not exist "%INSTALL_TEMP%" (
-    echo Creating temporary directory: %INSTALL_TEMP%
+    echo Creating temporary directory: "%INSTALL_TEMP%"
     mkdir "%INSTALL_TEMP%" || (
         echo Error: Failed to create temporary directory
         goto :fail
@@ -150,13 +150,13 @@ REM =====================================================
 
     REM Check if LFTP4WIN_ROOT directory exists
     if not exist "%LFTP4WIN_ROOT%" (
-        echo Error: LFTP4WIN system directory not found: %LFTP4WIN_ROOT%
+        echo Error: LFTP4WIN system directory not found: "%LFTP4WIN_ROOT%"
         exit /b 1
     )
 
     REM Check for curl executable
     if not exist "%LFTP4WIN_ROOT%\bin\curl.exe" (
-        echo Error: curl.exe not found in %LFTP4WIN_ROOT%\bin
+        echo Error: curl.exe not found in "%LFTP4WIN_ROOT%\bin"
         echo Please ensure LFTP4WIN is properly installed.
         exit /b 1
     )

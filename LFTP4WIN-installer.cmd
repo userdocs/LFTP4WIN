@@ -421,6 +421,49 @@ function Expand-Core {
 }
 
 # The updater checks Cygwin's setup too, with the function above. It is copied to its end, where cmd never gets to.
+function Reset-Permission {
+  param([string]$Root)
+  # Cygwin's setup gives every file permissions of its own. Here they all become those of the folder again.
+  # icacls goes through links, whatever its switches, and they can lead out of the install. So a folder with
+  # one somewhere in it is done item by item. What is in tmp keeps its permissions, because programs lock others out there.
+  $ErrorActionPreference = 'Continue'
+  $icacls = "$env:SystemRoot\System32\icacls.exe"
+  $link = [IO.FileAttributes]::ReparsePoint
+  $skip = New-Object Collections.ArrayList
+  $null = $skip.Add("$Root\tmp\")
+  $folders = New-Object Collections.Stack
+  $folders.Push($Root)
+  while ($folders.Count) {
+    $folder = $folders.Pop()
+    try { $items = (New-Object IO.DirectoryInfo $folder).GetFileSystemInfos() } catch { $null = $skip.Add("$folder\"); continue }
+    foreach ($item in $items) {
+      if ($item.Attributes -band $link) { $null = $skip.Add("$($item.FullName)\") }
+      elseif ($item -is [IO.DirectoryInfo]) { $folders.Push($item.FullName) }
+    }
+  }
+  $done = $true
+  $folders.Push($Root)
+  while ($folders.Count) {
+    $folder = $folders.Pop()
+    & $icacls $folder /reset /c /q > $null 2>&1
+    if ($LASTEXITCODE) { $done = $false }
+    if ($folder -eq "$Root\tmp") { continue }
+    try { $items = (New-Object IO.DirectoryInfo $folder).GetFileSystemInfos() } catch { $done = $false; continue }
+    foreach ($item in $items) {
+      if ($item.Attributes -band $link) { continue }
+      $path = $item.FullName
+      $tree = @()
+      if ($item -is [IO.DirectoryInfo]) {
+        if ($skip | Where-Object { $_.StartsWith("$path\", 'OrdinalIgnoreCase') }) { $folders.Push($path); continue }
+        $tree = @('/t')
+      }
+      & $icacls $path /reset @tree /c /q > $null 2>&1
+      if ($LASTEXITCODE) { $done = $false }
+    }
+  }
+  $done
+}
+
 function Get-UpdaterText {
   $check = @'
 # POWERSHELL PART
@@ -464,7 +507,7 @@ call :validate_environment || goto :fail
 
 REM Ensure required directories exist
 if not exist "%INSTALL_TEMP%" (
-    echo Creating temporary directory: %INSTALL_TEMP%
+    echo Creating temporary directory: "%INSTALL_TEMP%"
     mkdir "%INSTALL_TEMP%" || (
         echo Error: Failed to create temporary directory
         goto :fail
@@ -584,13 +627,13 @@ REM =====================================================
 
     REM Check if LFTP4WIN_ROOT directory exists
     if not exist "%LFTP4WIN_ROOT%" (
-        echo Error: LFTP4WIN system directory not found: %LFTP4WIN_ROOT%
+        echo Error: LFTP4WIN system directory not found: "%LFTP4WIN_ROOT%"
         exit /b 1
     )
 
     REM Check for curl executable
     if not exist "%LFTP4WIN_ROOT%\bin\curl.exe" (
-        echo Error: curl.exe not found in %LFTP4WIN_ROOT%\bin
+        echo Error: curl.exe not found in "%LFTP4WIN_ROOT%\bin"
         echo Please ensure LFTP4WIN is properly installed.
         exit /b 1
     )
@@ -878,6 +921,12 @@ function Install-Lftp4win {
 
   Remove-Leftover -Path "$root\Cygwin.bat", "$root\Cygwin.ico", "$root\Cygwin-Terminal.ico"
   if ($env:DELETE_CYGWIN_PACKAGE_CACHE -eq 'yes') { Remove-Leftover -Path "$root\.pkg-cache" }
+
+  Write-Host 'Resetting the permissions of the files, which takes some seconds'
+  if (-not (Reset-Permission -Root $root)) { Write-Warning "Not every permission could be reset. If files cannot be opened, run: $base\help\troubleshooting - ownership.cmd" }
+  # By its time, the next start sees that this is done. What is in it is the folder of the last start, and stays.
+  [IO.File]::AppendAllText("$root\.install-place", '')
+  [IO.File]::SetLastWriteTimeUtc("$root\.install-place", [DateTime]::UtcNow)
 
   Write-Title 'Installing [LFTP4WIN Portable] succeeded.'
   Write-Host "Use [$terminal] to launch LFTP4WIN Portable."

@@ -73,13 +73,21 @@ function New-CoreArchive {
   if ($LASTEXITCODE -ne 0) { throw "git archive failed for $CorePath" }
 }
 
+# Starts a line of cmd in a folder, with no window. Not with Start-Process, which takes a [ in the name of a folder for a wildcard.
+function Start-Batch {
+  param([string]$Folder, [string]$Line)
+  $start = New-Object Diagnostics.ProcessStartInfo $env:ComSpec, "/d /c `"$Line`""
+  $start.WorkingDirectory = $Folder
+  $start.UseShellExecute = $false
+  $start.CreateNoWindow = $true
+  [Diagnostics.Process]::Start($start)
+}
+
 # Runs a line of cmd in a folder with no window, and stops it when
 # it takes too long.
 function Invoke-Batch {
   param([string]$Folder, [string]$Log, [string]$Line, [int]$TimeoutSeconds)
-  $process = Start-Process -FilePath $env:ComSpec -ArgumentList "/d /c `"$Line > `"$log`" 2>&1`"" -WorkingDirectory $Folder -WindowStyle Hidden -PassThru
-  # Windows PowerShell only knows the exit code later if this was read now.
-  $null = $process.Handle
+  $process = Start-Batch -Folder $Folder -Line "$Line > `"$log`" 2>&1"
   $inTime = $process.WaitForExit($TimeoutSeconds * 1000)
   if (-not $inTime) {
     taskkill.exe /pid $process.Id /t /f | Out-Null
@@ -110,16 +118,18 @@ function Copy-Replaced {
   [IO.File]::WriteAllBytes($Destination, $latin1.GetBytes($text.Substring(0, $at) + $New + $text.Substring($at + $Old.Length)))
 }
 
-# The files and folders under a folder that have permissions of their own: inheritance is off, or a rule is
-# not an inherited one. Links are not looked at. What a program puts in system\tmp is left out, because the mount table gives those some.
+# The files and folders in an install that have permissions of their own: inheritance is off, or a rule is not an
+# inherited one. Windows gives a new folder such a rule for its owner, which does not count. Links are not looked at. What a program puts in system\tmp is left out, because the mount table gives those some.
 function Get-OwnPermissionItem {
   param([Parameter(Mandatory)][string]$InstallDir)
   $private = "$InstallDir\system\tmp\"
-  foreach ($item in @(Get-Item -LiteralPath $InstallDir -Force) + @(Get-ChildItem -LiteralPath $InstallDir -Recurse -Force)) {
+  foreach ($item in Get-ChildItem -LiteralPath $InstallDir -Recurse -Force) {
     if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint -or $item.FullName.StartsWith($private, 'OrdinalIgnoreCase')) { continue }
     $type = if ($item.PSIsContainer) { 'DirectorySecurity' } else { 'FileSecurity' }
-    $security = New-Object "Security.AccessControl.$type" $item.FullName, 'Access'
-    if ($security.AreAccessRulesProtected -or $security.GetAccessRules($true, $false, [Security.Principal.SecurityIdentifier]).Count) {
+    $security = New-Object "Security.AccessControl.$type" $item.FullName, 'Access, Owner'
+    $sid = [Security.Principal.SecurityIdentifier]
+    $owner = $security.GetOwner($sid)
+    if ($security.AreAccessRulesProtected -or ($security.GetAccessRules($true, $false, $sid) | Where-Object { $_.IdentityReference -ne $owner })) {
       ".$($item.FullName.Substring($InstallDir.Length)) $($security.GetSecurityDescriptorSddlForm('Access'))"
     }
   }
